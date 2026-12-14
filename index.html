@@ -196,7 +196,7 @@ input{font:inherit;font-size:16px;min-height:44px;border-radius:10px;border:2px 
    <div style="display:flex;align-items:center;gap:12px"><div class="mini-cv" id="bCover"></div><div><h2 id="bName"></h2><button class="btn ghost" id="bCvEd" style="min-height:36px;margin-top:6px">名前・表紙・プレイマット</button></div></div>
    <div class="row" style="flex:0 1 auto">
     <button class="btn ghost" id="bReset">カードをサンプルに戻す</button>
-    <button class="btn ghost" id="bExport">書き出し / 読み込み</button>
+    <button class="btn ghost" id="bExport">共有 / 読み込み</button>
     <button class="btn hot" id="bBack">デッキ一覧へ</button>
    </div>
   </div>
@@ -527,9 +527,11 @@ const effBase=t=>{const L=effLen(t)-ones(t);return L>0?Math.round(L*L/12):0};
 const effCost=t=>(t&&t.length?effBase(t)+tri(ones(t)):0);
 const goodFor=e=>e.o==='モンスター'?(e.a==='BP'&&e.n>0)||['再行動','バリア','貫通','挑発','指定攻撃','回復'].includes(e.a):e.n>0;
 /* デメリット（自分に不利／相手に有利）はコスト−1。条件付き・両者・自分の墓地除外は割引なし */
-const effSign=d=>{const e=parseD(d);if(!e||e.cond||e.s==='両者')return 1;
- if(e.s==='自分'&&['墓地','コスト','魔法'].includes(e.o)&&e.n<0)return 1;if(e.s==='自分'&&e.o==='モンスター'&&e.a==='戻す')return 1;if(e.s==='相手'&&e.o==='魔法')return 1;
- const dm=e.s==='自分'?!goodFor(e):goodFor(e);return dm?-1:1};
+/* 戻り値：1＝メリット（通常コスト）、-1＝デメリット（割引）、0＝条件付きで満たしにくいデメリット（コストに影響なし） */
+const isDemerit=e=>{if(!e||e.s==='両者')return false;
+ if(e.s==='自分'&&['墓地','コスト','魔法'].includes(e.o)&&e.n<0)return false;if(e.s==='自分'&&e.o==='モンスター'&&e.a==='戻す')return false;if(e.s==='相手'&&e.o==='魔法')return false;
+ return e.s==='自分'?!goodFor(e):goodFor(e)};
+const effSign=d=>{const e=parseD(d);if(!isDemerit(e))return 1;if(!e.cond)return -1;return condProb(d,e)>=.5?-1:0};
 /* デメリット割引：数値なし→−1、数値1→−1、2→−3、3→−6 */
 const effDisc=d=>Math.max(1,tri(ones(d.eff)));
 /* 条件の満たされやすさ（3000試合・約11万場面の実測値） */
@@ -548,7 +550,7 @@ const condDisc=p=>p<.15?3:p<.3?2:p<.5?1:0;
 const condCost=d=>{const C=effCost(d.eff),e=parseD(d);if(!e||!e.cond||!C)return C;return Math.max(1,C-condDisc(condProb(d,e)))};
 /* ターン開始時・終了時は毎ターン発動するので、メリット効果のコストを2倍にする */
 const REP=d=>d.kind==='m'&&(d.timing==='start'||d.timing==='end');
-const effCostD=d=>(effSign(d)<0?-effDisc(d):condCost(d))*(REP(d)?2:1); /* 毎ターンのデメリットは割引も2倍 */
+const effCostD=d=>{const sg=effSign(d);return(sg<0?-effDisc(d):sg===0?0:condCost(d))*(REP(d)?2:1)}; /* 毎ターンのデメリットは割引も2倍 */
 const cardCost=d=>Math.max(effSign(d)<0?1:0,(d.kind==='m'?d.bp-1:0)+effCostD(d));
 const CU={ライフ:'',手札:'枚',山札:'枚',墓地:'枚',モンスター:'体',コスト:'',BP合計:''};
 const CN={ライフ:'ライフ',手札:'手札',山札:'山札',墓地:'墓地のカード',モンスター:'場のモンスター',コスト:'使用可能コスト',BP合計:'場のBP合計'};
@@ -586,6 +588,7 @@ function effText(t,c){const p=effParts(t,c);if(!p)return t&&t.length?'（効果�
 /* 各区切りのコスト影響：効果コストを長さの比で配分（合計は効果コストと一致）。デメリットは動作に−1 */
 function effSegs(d){
  const p=effParts(d.eff,ctxOf(d));if(!p)return null;
+ if(effSign(d)===0){p.forEach(x=>x.c=0);p[p.length-1].dm0=true;return p}
  if(effSign(d)<0){p.forEach(x=>x.c=0);p[p.length-1].c=-effDisc(d);p[p.length-1].dm=true;if(REP(d))p.push({t:'（毎ターン発動）',c:-effDisc(d),k:'rep',dm:true});return p}
  const k=ones(d.eff);p[p.length-1].w-=k;
  const C=effBase(d.eff),L=p.reduce((x,s)=>x+s.w,0)||1;
@@ -944,7 +947,7 @@ function artSVG(a,magic){
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function effHTML(d){
  const p=effSegs(d);if(!p)return d.eff.length?'（効果が未完成）':'';
- return p.map(x=>`<u class="cs${x.c<0?' dn':x.c===0?' z':''}">${esc(x.t)}</u><sup class="cv${x.c<0?' dn':x.c===0?' z':''}">${x.c>0?'+':x.c<0?'−':'±'}${Math.abs(x.c)}${x.dm?'デメリット':''}${x.cd?' 条件割引':''}</sup>`).join('');
+ return p.map(x=>`<u class="cs${x.c<0?' dn':x.c===0?' z':''}">${esc(x.t)}</u><sup class="cv${x.c<0?' dn':x.c===0?' z':''}">${x.c>0?'+':x.c<0?'−':'±'}${Math.abs(x.c)}${x.dm?'デメリット':''}${x.dm0?' 条件付きデメリット':''}${x.cd?' 条件割引':''}</sup>`).join('');
 }
 function cardHTML(d,o={}){
  const m=d.kind==='m',bp=o.bp??d.bp,tag=m?(d.eff.length&&parseD(d)?TIM[d.timing]:''):'魔法';
@@ -1126,7 +1129,7 @@ function rBody(i){
  case 5:{const ex=[['効果なし（BP4）',rc('a',4,[])],['相手のライフを1減らす',rc('a',4,['相手','ライフ','-','1'])],['相手のライフを2減らす',rc('a',4,['相手','ライフ','-','1','-','1'])],['自分のライフを1減らす（デメリット）',rc('a',4,['自分','ライフ','-','1'])],['ライフ2以下の時だけ、相手のライフを1減らす',rc('a',4,['もし','自分','ライフ','+','1','+','1','以下','相手','ライフ','-','1'])],['ターン開始時に相手のライフを1減らす',rc('a',4,['相手','ライフ','-','1'],'start')]];
   return`<div class="rformula">${chip('コスト')}＝${chip('BP − 1','r')}＋${chip('効果分','b')}<small>（魔法は効果分だけ）</small></div>
   <div class="rbox"><b>効果分の決まり方</b><ul class="rlist"><li>言葉の長さ（数字以外）が長いほど高い：長さ²÷12</li><li>数字は上がるほど急に高くなる：1→+1、2→+3、3→+6</li></ul></div>
-  <div class="rbox"><b>コストが変わるもの</b><ul class="rlist"><li><b>デメリット</b>（自分に不利・相手に有利）：割引（数値なし・1→−1、2→−3、3→−6）。最低コスト1</li><li><b>満たしにくい条件</b>：目安が50%未満−1、30%未満−2、15%未満−3</li><li><b>毎ターン発動</b>（ターン開始時・終了時）：メリットは2倍、デメリットの割引も2倍</li></ul></div>
+  <div class="rbox"><b>コストが変わるもの</b><ul class="rlist"><li><b>デメリット</b>（自分に不利・相手に有利）：割引（数値なし・1→−1、2→−3、3→−6）。最低コスト1。条件付きのデメリットは、条件が満たされやすい（50%以上）時だけ割引、満たされにくい時はコストに影響しない</li><li><b>満たしにくい条件</b>：目安が50%未満−1、30%未満−2、15%未満−3</li><li><b>毎ターン発動</b>（ターン開始時・終了時）：メリットは2倍、デメリットの割引も2倍</li></ul></div>
   <table class="rtab"><thead><tr><th>BP4のモンスターに付けた効果</th><th>コスト</th></tr></thead><tbody>${ex.map(([t,d])=>`<tr><td>${t}</td><td><span class="gem mg">${cardCost(d)}</span></td></tr>`).join('')}</tbody></table>
   <p class="hint">カードの効果文の下線と小さな数字（＋1、−1など）で、どこがコストに効いているか分かる。</p>`}
  case 6:{const st=[['凍結','f','次の自分のターン、アタックできない'],['バリア','b','効果での破壊を1回防ぐ。アタックを受けるとバリアだけ外れる'],['貫通','u','アタックがブロックされず、直接ライフを削る'],['挑発','t','相手の指定アタックはこのモンスターにしかできない'],['指定','p','相手モンスターを選んでアタックできる'],['封印','s','効果が発動しない']];
@@ -1180,6 +1183,38 @@ function partRows(art,keys,drg,draw,attr){
 function pickPart(k,art,draw,apply){
  if(k==='drg')return openPicker('ドラゴンの型',DRG.map(d=>({n:d.n,svg:inner(artSVG(d.a,false))})),i=>apply({...art,...DRG[i].a}));
  openPicker(PARTS[k].n+'を選ぶ',PARTS[k].o.map((o,j)=>({n:o.n,on:art[k]===j,svg:inner(draw({...art,[k]:j}))})),j=>apply({...art,[k]:j}))}
+/* ===== デッキ共有（短いコード／URL） =====
+   ビット単位で詰めて base64url にする。言葉は番号で、名前は文字コードで保存。
+   言葉の一覧は「後ろに追加のみ」にすること（古いコードが読めなくなるため）。 */
+const SHARE_TOK=['自分','相手','両者','ライフ','手札','コスト','上限','山札','墓地','トークン','魔法','探索','蘇生','モンスター',
+ '1体','全','この','最強','最弱','ランダム','他全','バトル相手','BP','破壊','戻す','山札へ','凍結','再行動','バリア','貫通','挑発','封印','奪取','指定攻撃','回復',
+ '+','-','1','もし','以下','以上','なし','多い','少ない','高い','低い','BP合計'];
+const SHARE_TIM=['summon','attack','block','start','end'];
+function bitW(){const b=[];let cur=0,n=0;return{put(v,w){for(let i=w-1;i>=0;i--){cur=cur<<1|((v>>i)&1);if(++n===8){b.push(cur);cur=0;n=0}}},
+ str(s){const a=[...String(s)].slice(0,16);this.put(a.length,5);a.forEach(ch=>{const c=ch.codePointAt(0);if(c<0x10000)this.put(c,16);else this.put(0x3013,16)})},
+ bytes(){return n?[...b,cur<<(8-n)]:b}}}
+function bitR(bytes){let p=0;return{get(w){let v=0;for(let i=0;i<w;i++){const B=bytes[p>>3];if(B==null)throw 0;v=v<<1|((B>>(7-(p&7)))&1);p++}return v},
+ str(){const n=this.get(5);let s='';for(let i=0;i<n;i++)s+=String.fromCharCode(this.get(16));return s}}}
+const b64u=a=>btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const ub64u=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return[...atob(s)].map(c=>c.charCodeAt(0))};
+const ART7=['bg','head','body','legs','weapon','fx','col'];
+function encodeDeck(dk){const w=bitW();w.put(1,4);w.str(dk.name);
+ ART7.forEach(k=>w.put(dk.cover.art[k]||0,5));w.put(dk.cover.frame,3);w.put(dk.cover.pat,3);w.put(dk.cover.fig?1:0,1);
+ w.put(dk.mat.col,3);w.put(dk.mat.pat,3);w.put(dk.mat.emb,3);
+ dk.cards.forEach(c=>{w.put(c.kind==='s'?1:0,1);w.put(c.bp-1,4);w.put(Math.max(0,SHARE_TIM.indexOf(c.timing)),3);w.put((c.cnt||2)-1,2);w.str(c.name);
+  ART7.forEach(k=>w.put(c.art[k]||0,5));const e=c.eff.filter(t=>SHARE_TOK.includes(t)).slice(0,63);w.put(e.length,6);e.forEach(t=>w.put(SHARE_TOK.indexOf(t),7))});
+ return b64u(w.bytes())}
+function decodeDeck(code){const r=bitR(ub64u(code));if(r.get(4)!==1)throw 0;const name=r.str();
+ const ca={};ART7.forEach(k=>ca[k]=r.get(5));const cover={art:ca,frame:r.get(3),pat:r.get(3),fig:!!r.get(1)};const mat={col:r.get(3),pat:r.get(3),emb:r.get(3)};
+ const cards=[];for(let i=0;i<10;i++){const kind=r.get(1)?'s':'m',bp=r.get(4)+1,timing=SHARE_TIM[r.get(3)]||'summon',cnt=r.get(2)+1,nm=r.str();
+  const art={};ART7.forEach(k=>art[k]=r.get(5));const n=r.get(6),eff=[];for(let j=0;j<n;j++)eff.push(SHARE_TOK[r.get(7)]);cards.push({kind,bp,timing,cnt,name:nm,art,eff})}
+ return{name,cover,mat,cards}}
+/* 貼り付けられたもの（URL・短いコード・前の長いコード）を読む */
+function readShared(txt){txt=String(txt||'').trim();const m=txt.match(/[#&?]d=([A-Za-z0-9_-]+)/);const code=m?m[1]:txt;
+ try{return decodeDeck(code)}catch(e){}
+ const d=JSON.parse(decodeURIComponent(escape(atob(code))));if(Array.isArray(d)){if(d.length!==10)throw 0;return{cards:d}}if(!d||!Array.isArray(d.cards))throw 0;return d}
+const shareURL=dk=>location.href.split('#')[0]+'#d='+encodeDeck(dk);
+
 /* ===== deck list ===== */
 function renderDecks(){
  $('#dTitle').textContent=`デッキ一覧（${DB.list.length}/${MAXD}）`;
@@ -1250,13 +1285,28 @@ $('#dgrid').addEventListener('click',e=>{const c=e.target.closest('[data-c]');if
 $('#bBack').onclick=()=>{renderDecks();show('decks')};
 $('#bReset').onclick=()=>{modal(`<h3>カードをサンプルに戻しますか？</h3><p style="margin:0">このデッキの10種類のカードが上書きされます（名前と表紙はそのまま）。</p><div class="row"><button class="btn ghost" id="mNo">やめる</button><button class="btn hot" id="mYes">戻す</button></div>`);
  $('#mNo').onclick=closeModal;$('#mYes').onclick=()=>{BD().cards=SAMPLE.map(sanitize);saveDB();renderBuilder();closeModal()}};
-$('#bExport').onclick=()=>{const code=btoa(unescape(encodeURIComponent(JSON.stringify(BD()))));
- modal(`<h3>デッキコード</h3><p class="hint">コピーして保存・共有できます。別のコードを貼り付けて読み込むこともできます。</p><textarea id="mCode">${code}</textarea><div class="row"><button class="btn ghost" id="mCopy">コピー</button><button class="btn" id="mLoad">このデッキに上書き</button>${DB.list.length<MAXD?'<button class="btn" id="mLoadN">新しいデッキとして追加</button>':''}<button class="btn hot" id="mClose">閉じる</button></div>`);
+$('#bExport').onclick=()=>{const url=shareURL(BD());
+ modal(`<h3>デッキを共有</h3><p class="hint" style="margin:0">このURLを送ると、開いた人のデッキ一覧に追加できます。名前・表紙・プレイマット・枚数も入っています。</p>
+ <textarea id="mCode" style="min-height:90px">${esc(url)}</textarea>
+ <div class="row"><button class="btn hot" id="mCopy">URLをコピー</button>${navigator.share?'<button class="btn" id="mShare">共有…</button>':''}</div>
+ <p class="hint" style="margin:6px 0 0">受け取ったURLやコード（前の長いコードも可）を上に貼り付けて読み込むこともできます。</p>
+ <div class="row"><button class="btn" id="mLoad">このデッキに上書き</button>${DB.list.length<MAXD?'<button class="btn" id="mLoadN">新しいデッキとして追加</button>':''}<button class="btn ghost" id="mClose">閉じる</button></div>`);
  $('#mClose').onclick=closeModal;
  $('#mCopy').onclick=()=>{navigator.clipboard?.writeText($('#mCode').value).then(()=>toast('コピーしました'),()=>{$('#mCode').select();toast('選択しました。手動でコピーしてください')})};
- const rd=()=>{const d=JSON.parse(decodeURIComponent(escape(atob($('#mCode').value.trim()))));if(Array.isArray(d)){if(d.length!==10)throw 0;return{name:BD().name,cover:BD().cover,cards:d}}if(!d||!Array.isArray(d.cards))throw 0;return d};
- $('#mLoad').onclick=()=>{try{DB.list[BI]=sanDeck(rd(),BI);saveDB();renderBuilder();closeModal();toast('読み込みました')}catch(e){toast('コードを読み込めませんでした')}};
- if($('#mLoadN'))$('#mLoadN').onclick=()=>{try{DB.list.push(sanDeck(rd(),DB.list.length));BI=DB.list.length-1;saveDB();renderBuilder();closeModal();toast('新しいデッキとして追加しました')}catch(e){toast('コードを読み込めませんでした')}}};
+ if($('#mShare'))$('#mShare').onclick=()=>navigator.share({title:BD().name,text:`PICTO DUEL のデッキ「${BD().name}」`,url}).catch(()=>{});
+ const rd=()=>{const d=readShared($('#mCode').value);return{name:d.name||BD().name,cover:d.cover||BD().cover,mat:d.mat||BD().mat,cards:d.cards}};
+ $('#mLoad').onclick=()=>{try{DB.list[BI]=sanDeck(rd(),BI);saveDB();renderBuilder();closeModal();toast('読み込みました')}catch(e){toast('読み込めませんでした')}};
+ if($('#mLoadN'))$('#mLoadN').onclick=()=>{try{DB.list.push(sanDeck(rd(),DB.list.length));BI=DB.list.length-1;saveDB();renderBuilder();closeModal();toast('新しいデッキとして追加しました')}catch(e){toast('読み込めませんでした')}}};
+/* 共有URLを開いた時：デッキを追加するか聞く */
+function checkSharedURL(){const m=location.hash.match(/^#d=([A-Za-z0-9_-]+)/);if(!m)return;
+ let dk;try{dk=sanDeck(decodeDeck(m[1]),DB.list.length)}catch(e){toast('共有デッキを読み込めませんでした');return}
+ try{history.replaceState(null,'',location.href.split('#')[0])}catch(e){}
+ const full=DB.list.length>=MAXD;
+ modal(`<div class="dact"><div>${coverHTML(dk)}</div><div style="display:grid;gap:8px"><h3 style="font-size:18px">共有されたデッキ</h3><p style="margin:0">「${esc(dk.name)}」（${deckTotal(dk.cards)}枚）を受け取りました。</p>
+  ${full?'<p class="hint" style="margin:0">デッキが15個あるため、使用中のデッキに上書きするか、どれかを削除してから開き直してください。</p>':''}
+  <button class="btn hot" id="sAdd">${full?'使用中のデッキに上書き':'デッキ一覧に追加して使う'}</button><button class="btn ghost" id="sNo">追加しない</button></div></div>`);
+ $('#sNo').onclick=closeModal;
+ $('#sAdd').onclick=()=>{if(full)DB.list[DB.cur]=dk;else{DB.list.push(dk);DB.cur=DB.list.length-1}saveDB();closeModal();renderTitle();toast(`「${dk.name}」を追加しました`)}}
 
 /* ===== editor ===== */
 let ed=null,edI=0;
@@ -1265,8 +1315,8 @@ function renderEdPrev(){
  $('#edPrev').innerHTML=cardHTML(ed);
  const bpC=ed.kind==='m'?ed.bp-1:0,eC=effCost(ed.eff),tot=cardCost(ed);
  const sg=effSign(ed),dc=effCostD(ed);
- const ce=parseD(ed),cp=ce&&ce.cond?condProb(ed,ce):null,cdsc=cp!=null&&effSign(ed)>0?Math.min(condDisc(cp),Math.max(0,effCost(ed.eff)-1)):0;
- $('#edCost').innerHTML=`<div style="display:flex;align-items:center;gap:8px"><span class="gem" style="font-size:16px">${tot}</span><span>コスト（召喚・使用に払う）</span></div>${ed.kind==='m'?`<div style="display:flex;align-items:center;gap:8px;margin-top:6px"><span class="bpb">BP ${ed.bp}</span><span>バトルの強さ</span></div>`:''}<div style="margin-top:6px">${ed.kind==='m'?`BP分 ${bpC} ＋ `:''}効果分 ${dc>0?dc:dc<0?'−'+(-dc):0}（長さ ${effLen(ed.eff)}）${sg<0?'<br><span style="color:var(--mint)">デメリット効果のためコスト−1</span>':ce&&ce.cond&&(ce.s==='自分'?!goodFor(ce):ce.s==='相手'?goodFor(ce):false)?'<br><span style="color:#b8d6d1">条件付きのデメリットは割引なし（通常のコスト）</span>':''}${cp!=null?`<br><span style="color:#b8d6d1">条件が満たされる目安：約${Math.round(cp*100)}%${cdsc?`（満たしにくいので−${cdsc}）`:''}</span>`:''}${tot>bpC+dc?'<br><span style="color:#b8d6d1">デメリット割引は最低コスト1まで</span>':''}${tot>10?'<br><span style="color:#ff9d7e">コスト10を超えると出せません</span>':''}</div>`;
+ const ce=parseD(ed),cp=ce&&ce.cond?condProb(ed,ce):null,cdsc=cp!=null&&effSign(ed)>0&&!isDemerit(ce)?Math.min(condDisc(cp),Math.max(0,effCost(ed.eff)-1)):0;
+ $('#edCost').innerHTML=`<div style="display:flex;align-items:center;gap:8px"><span class="gem" style="font-size:16px">${tot}</span><span>コスト（召喚・使用に払う）</span></div>${ed.kind==='m'?`<div style="display:flex;align-items:center;gap:8px;margin-top:6px"><span class="bpb">BP ${ed.bp}</span><span>バトルの強さ</span></div>`:''}<div style="margin-top:6px">${ed.kind==='m'?`BP分 ${bpC} ＋ `:''}効果分 ${dc>0?dc:dc<0?'−'+(-dc):0}（長さ ${effLen(ed.eff)}）${sg<0?'<br><span style="color:var(--mint)">デメリット効果のためコスト−1</span>':ce&&ce.cond&&isDemerit(ce)?(effSign(ed)<0?'<br><span style="color:var(--mint)">条件付きのデメリット：満たされやすいので割引あり</span>':'<br><span style="color:#b8d6d1">条件付きのデメリット：満たされにくいので割引なし（コストは増えない）</span>'):''}${cp!=null?`<br><span style="color:#b8d6d1">条件が満たされる目安：約${Math.round(cp*100)}%${cdsc?`（満たしにくいので−${cdsc}）`:''}</span>`:''}${tot>bpC+dc?'<br><span style="color:#b8d6d1">デメリット割引は最低コスト1まで</span>':''}${tot>10?'<br><span style="color:#ff9d7e">コスト10を超えると出せません</span>':''}</div>`;
 }
 function stepName(t){
  if(!t.length)return'はじめ：「もし」で条件をつけるか、効果を受ける人を選ぶ';
@@ -1558,7 +1608,7 @@ document.querySelectorAll('.field').forEach(f=>{
 });
 window.addEventListener('resize',()=>V&&render());
 
-renderTitle();
+renderTitle();checkSharedURL();
 }
 </script>
 </body>
