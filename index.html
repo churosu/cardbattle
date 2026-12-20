@@ -724,7 +724,7 @@ function newGame(names,decks,onChange,rng=Math.random){
  const life=(pi,d,why)=>{const P=G.p[pi];P.life=Math.min(10,P.life+d);log(d<0?'dmg':'heal',`${P.name} のライフ ${d>0?'+':''}${d}${why?`（${why}）`:''} → ${P.life}`,{pi});
   if(P.life<=0&&!G.over){G.over={winner:1-pi};G.pend=null;G.q=[];G.after=null;log('end',`${G.p[1-pi].name} の勝利！`,{pi:1-pi})}
   else if(d<0&&!G.over)queueT(pi,'dmg')};
- const draw=(pi,n)=>{const P=G.p[pi];for(let k=0;k<n;k++){const c=P.deck.pop();if(!c){life(pi,-1,'山札切れ');if(G.over)return;continue}P.hand.push(c)}};
+ const draw=(pi,n)=>{const P=G.p[pi];for(let k=0;k<n;k++){const c=P.deck.pop();if(!c){log('sys',`${P.name} の山札が無いので引けない`);return}P.hand.push(c)}}; /* 引けなくてもダメージはない */
  const findMon=uid=>{for(let pi=0;pi<2;pi++){const i=G.p[pi].field.findIndex(m=>m&&m.uid===uid);if(i>=0)return{pi,i,m:G.p[pi].field[i]}}return null};
  const has=(m,t)=>m.d.timing===t&&!m.sil&&m.d.eff.length&&parseD(m.d);
  const mk=(d,uid)=>({uid:uid??uidc++,d,bp:d.bp,atk:false});
@@ -748,7 +748,7 @@ function newGame(names,decks,onChange,rng=Math.random){
  const expire=()=>G.p.forEach(Px=>Px.field.forEach(m=>{if(!m||!m.tmp)return;m.tmp=m.tmp.filter(x=>{if(x.exp>G.tn)return true;
    if(x.t==='bp'){m.bp=Math.max(0,m.bp-x.v);log('sys',`${m.d.name} の一時的なBP変化が終わった（BP → ${m.bp}）`)}else{m[x.t]=false;log('sys',`${m.d.name} の一時的な効果が終わった`)}return false})}));
  const startTurn=pi=>{G.turn=pi;G.tn++;G.p.forEach(Px=>{Px.tMag=false;Px.tSum=0});expire();const P=G.p[pi];P.max=Math.min(10,P.max+1);P.cost=Math.max(0,P.max+P.mod);P.mod=0;P.magic=P.nomag;P.nomag=false;
-  P.field.forEach(m=>{if(m){m.atk=!!m.frz;m.frz=false}});log('turn',`${P.name} のターン（コスト${P.cost}）`,{pi});draw(pi,1);if(!G.over)queueT(pi,'start')};
+  P.field.forEach(m=>{if(m){m.atk=!!m.frz;m.frz=false}});log('turn',`${P.name} のターン（コスト${P.cost}）`,{pi});if(!P.deck.length){life(pi,-1,'ターン開始時に山札が0');if(G.over)return}draw(pi,1);if(!G.over)queueT(pi,'start')};
  const cval=(P,o)=>({ライフ:P.life,手札:P.hand.length,山札:P.deck.length,墓地:P.grave.length,モンスター:P.field.filter(Boolean).length,コスト:P.cost,BP合計:P.field.reduce((x,m)=>x+(m?m.bp:0),0)})[o];
  const cmpN=(v,k)=>k.cmp==='le'?v<=k.n:v>=k.n;
  const condOK=(e,owner,src,foe)=>!e.conds||e.conds.every(k=>cond1(k,owner,src,foe));
@@ -807,7 +807,7 @@ function newGame(names,decks,onChange,rng=Math.random){
   for(const s of sides){const P=G.p[s],a=Math.abs(e.n);
    switch(e.o){
     case'ライフ':life(s,e.n,d.name);break;
-    case'手札':if(e.n>0){draw(s,a);log('eff',`${P.name} は${a}枚引いた`)}else{let k=0;for(;k<a&&P.hand.length;k++){const c=P.hand.splice(Math.floor(rng()*P.hand.length),1)[0];P.grave.push(c.d);log('eff',`${P.name} は ${c.d.name} を捨てた`)}if(!k)log('sys','捨てる手札がない')}break;
+    case'手札':if(e.n>0){const h0=P.hand.length;draw(s,a);const k=P.hand.length-h0;if(k)log('eff',`${P.name} は${k}枚引いた`)}else{let k=0;for(;k<a&&P.hand.length;k++){const c=P.hand.splice(Math.floor(rng()*P.hand.length),1)[0];P.grave.push(c.d);log('eff',`${P.name} は ${c.d.name} を捨てた`)}if(!k)log('sys','捨てる手札がない')}break;
     case'コスト':if(s===G.turn){P.cost=Math.max(0,P.cost+e.n);log('eff',`${P.name} の使用可能コスト → ${P.cost}`)}else{P.mod+=e.n;log('eff',`${P.name} の次ターンのコスト ${e.n>0?'+':''}${e.n}`)}break;
     case'上限':P.max=Math.max(0,Math.min(10,P.max+e.n));log('eff',`${P.name} の最大コスト → ${P.max}`);break;
     case'山札':{let k=0;if(e.n<0){for(;k<a;k++){const c=P.deck.pop();if(!c)break;P.grave.push(c.d)}log('eff',`${P.name} の山札から${k}枚が墓地へ`)}
@@ -1277,7 +1277,7 @@ function rBody(i){
  switch(i){
  case 0:return`<div class="rgrid2"><div class="rbig"><b>7</b><span>ライフ</span></div><div class="rtext"><p><b>相手のライフを7つ削れば勝ち。</b>自分で作ったカードのデッキで戦う、1対1の対戦カードゲーム。</p></div></div>
   <div class="rrow">${['デッキ','10種類×各1〜3枚＝18〜20枚'].map(x=>chip(x)).join('')}${['手札','最初に3枚'].map(x=>chip(x,'g')).join('')}${['場','モンスター3体まで'].map(x=>chip(x,'b')).join('')}</div>
-  <ul class="rlist"><li>先攻・後攻はランダム。<b>ゲームの1ターン目（先攻の最初のターン）はアタックできない。</b></li><li>山札が尽きてドローできない時はライフ−1。</li><li>ライフは回復で最大10まで増える。</li><li>情報欄の「墓地」を押すと、自分と相手の墓地をいつでも見られる。</li><li>デッキには、同じ効果・同じBPのカードや、同じイラストのカードを2種類入れられない。</li></ul>`;
+  <ul class="rlist"><li>先攻・後攻はランダム。<b>ゲームの1ターン目（先攻の最初のターン）はアタックできない。</b></li><li>ターン開始時に山札が0枚ならライフ−1（毎ターン）。効果などで引けなかった時はダメージなし。</li><li>ライフは回復で最大10まで増える。</li><li>情報欄の「墓地」を押すと、自分と相手の墓地をいつでも見られる。</li><li>デッキには、同じ効果・同じBPのカードや、同じイラストのカードを2種類入れられない。</li></ul>`;
  case 1:return`<div class="rflow">${[['1','ドロー','山札から1枚引く'],['2','コスト回復','最大コスト+1して全回復（最初は2、最大10）'],['3','行動','召喚・魔法・アタックを好きな順に'],['4','ターン終了','相手のターンへ']].map(([n,t,s],k)=>`<div class="rstep"><i>${n}</i><b>${t}</b><small>${s}</small></div>${k<3?arr:''}`).join('')}</div>
   <div class="rbox"><b>③ 行動でできること</b><ul class="rlist"><li><b>召喚</b>：コストを払ってモンスターを場に出す（場は3体まで）。出したターンからアタックできる。</li><li><b>魔法</b>：コストを払って効果を使う。<b>1ターンに1枚まで</b>。</li><li><b>アタック</b>：場のモンスターで攻撃。<b>各モンスター1ターン1回</b>。攻撃したモンスターは横向き（タップ）になり、次の自分のターンに起き上がる。</li></ul></div>
   <p class="hint">手札のカードはタップして「場に出す」、またはドラッグで空いている場所に置いても召喚できる。</p>`;
