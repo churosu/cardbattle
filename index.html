@@ -239,6 +239,10 @@ input{font:inherit;font-size:16px;min-height:44px;border-radius:10px;border:2px 
 .toks{min-height:48px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px;border-radius:10px;background:rgba(0,0,0,.3)}
 .toks .tok{background:var(--paper);color:var(--ink);font-weight:800;border-radius:8px;padding:4px 10px}
 .toks .ph{color:#7fa39e;font-size:13px}
+.toks button.tok{cursor:pointer}.toks .tok.cur{outline:3px solid var(--gold);outline-offset:1px}.toks .tok.tail{opacity:.45}
+.toks .caret{width:3px;align-self:stretch;min-height:26px;background:var(--gold);border-radius:2px;animation:pulse 1s infinite}
+.edbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}.edbar:empty{display:none}.edbar .hint{flex-basis:100%;margin:0;color:#ffd166;font-size:13px}
+.edbar button{background:rgba(255,255,255,.1);border-radius:8px;padding:6px 10px;font-weight:800;font-size:13px}.edbar button.on{background:var(--gold);color:var(--ink)}
 .tks{display:flex;flex-wrap:wrap;gap:6px}
 .tk{min-height:44px;padding:0 12px;border-radius:10px;background:#1d6b72;font-weight:800;display:flex;gap:6px;align-items:center}
 .tk.cond{background:#8a5a12}
@@ -265,6 +269,7 @@ input{font:inherit;font-size:16px;min-height:44px;border-radius:10px;border:2px 
    <div class="fs"><h3>効果（言葉を順番に組み合わせる・小さい数字は長さ）</h3>
     <p class="hint" id="edStep" style="color:#b8d6d1;font-weight:800"></p>
     <div class="toks" id="edToks"></div>
+    <div class="edbar" id="edBar"></div>
     <p class="reading" id="edRead"></p>
     <div class="tks" id="edNext"></div>
     <div class="row"><button class="btn ghost" id="edBack">1つ戻す</button><button class="btn ghost" id="edClear">効果を消す</button></div>
@@ -483,9 +488,9 @@ textarea{width:100%;min-height:120px;font:13px/1.4 monospace;background:rgba(0,0
 const W={'自分':1,'相手':1,'両者':1,'ライフ':4,'手札':2,'コスト':3,'上限':4,'山札':1,'墓地':3,'トークン':3,'魔法':3,'探索':3,'蘇生':5,'モンスター':1,
  '1体':1,'全':3,'この':0,'最強':2,'最弱':1,'ランダム':0,'他全':2,'バトル相手':1,
  'BP':1,'破壊':4,'戻す':3,'山札へ':3,'凍結':2,'再行動':3,'バリア':3,'貫通':3,'挑発':1,'封印':3,'奪取':6,'指定攻撃':2,'回復':2,'+':0,'-':0,'1':1,'もし':1,
- '手札モンスター':3,'次コスト':1,'数':1,'このターン':0,'次ターンまで':0};
-const TIM={summon:'召喚時',attack:'アタック時',block:'ブロック時',start:'ターン開始時',end:'ターン終了時'};
-const TIMS={summon:'召喚',attack:'攻撃',block:'防御',start:'開始',end:'終了'};
+ '手札モンスター':3,'次コスト':1,'数':1,'このターン':0,'次ターンまで':0,'そして':1};
+const TIM={summon:'召喚時',attack:'アタック時',block:'ブロック時',start:'ターン開始時',end:'ターン終了時',osum:'相手が召喚した時',mag:'魔法を使った時',dmg:'ダメージを受けた時',while:'場にいる間'};
+const TIMS={summon:'召喚',attack:'攻撃',block:'防御',start:'開始',end:'終了',osum:'相召',mag:'魔法',dmg:'被弾',while:'常時'};
 const OBJ=['ライフ','手札','コスト','上限','山札','墓地','トークン','魔法','探索','蘇生','手札モンスター','次コスト','モンスター'];
 const CNTO=['モンスター','手札','墓地']; /* 「〜の数だけ」で数えられるもの */
 const DUR=['このターン','次ターンまで'],DURA=['BP','指定攻撃','貫通','挑発','バリア']; /* 続く時間を付けられる動作 */
@@ -493,20 +498,21 @@ const COBJ=['ライフ','手札','山札','墓地','モンスター','コスト'
 const SIGNS={手札モンスター:['+','-'],次コスト:['-','+'],ライフ:['+','-'],手札:['+','-'],コスト:['+','-'],上限:['+','-'],山札:['+','-'],墓地:['+','-'],トークン:['+'],魔法:['+','-'],探索:['+'],蘇生:['+'],BP:['+','-']};
 const ACTS=['BP','回復','指定攻撃','破壊','戻す','山札へ','凍結','再行動','バリア','貫通','挑発','封印','奪取'];
 const battle=c=>c.m&&(c.tim==='attack'||c.tim==='block');
-function sels(s,c){const b=['1体','ランダム','最強','最弱','全'];
+const WACT=['BP','貫通','挑発','指定攻撃']; /* 「場にいる間」に使える動作 */
+function sels(s,c){if(c.tim==='while')return['最強','最弱','全'].concat(s==='自分'?['この','他全']:s==='両者'?['他全']:[]);const b=['1体','ランダム','最強','最弱','全'];
  if(s==='自分'&&c.m)b.push('この','他全');
  if(s==='両者'&&c.m)b.push('他全');
  if(s==='相手'&&battle(c))b.push('バトル相手');return b}
 function acts(s,sel){return ACTS.filter(a=>!(a==='奪取'&&s!=='相手')&&!(a==='封印'&&sel==='この'))}
-function amtNext(a,sg,noCnt){if(!a.length)return sg;
+function amtNext(a,sg,noCnt,mx=3){if(!a.length)return sg;
  if(a[1]==='数'){if(a.length===2)return['自分','相手'];if(a.length===3)return CNTO;return[]}
- const l=a[a.length-1];if(l==='+'||l==='-')return a.length===1&&!noCnt?['1','数']:['1'];return a.length/2>=3?[]:[a[0]]}
+ const l=a[a.length-1];if(l==='+'||l==='-')return a.length===1&&!noCnt?['1','数']:['1'];return a.length/2>=mx?[]:[a[0]]}
 const amtDone=a=>a.length>=2&&(a[1]==='数'?a.length===4:a.length%2===0);
 const CLOSE=['なし','多い','少ない','高い','低い','使った','使っていない'];
 const MAXC=3; /* 条件は3つまで重ねられる（同じ条件は不可） */
 const ckey=ct=>ct[0]==='この'||ct[0]==='バトル相手'||ct[0]==='ターン'?ct[0]:ct[0]+'|'+ct[1];
 /* 「このターン」の条件は自分のターン中に働くタイミングだけ（召喚時・アタック時・ターン終了時・魔法）。魔法カード自身は「魔法を使った」を数えてしまうので魔法は選べない */
-const TNOK=c=>!c.m||['summon','attack','end'].includes(c.tim),TNO=c=>c.m?['魔法','召喚']:['召喚'];
+const TNOK=c=>!c.m||['summon','attack','end','mag','while'].includes(c.tim),TNO=c=>c.m?['魔法','召喚']:['召喚'];
 function condNext(ct,c,used){c=c||{m:true,tim:'attack'};used=used||[];const n=ct.length;
  if(!n){const r=['自分','相手'].concat(c.m?['この']:[],battle(c)?['バトル相手']:[],['ターン'],TNOK(c)?['このターン']:[]);
   return{next:r.filter(x=>x==='自分'||x==='相手'?COBJ.some(o=>!used.includes(x+'|'+o)):x==='このターン'?TNO(c).some(o=>!used.includes(x+'|'+o)):!used.includes(x))}}
@@ -523,28 +529,36 @@ function condNext(ct,c,used){c=c||{m:true,tim:'attack'};used=used||[];const n=ct
  const ci=ct.findIndex(x=>x==='以下'||x==='以上');if(ci>=0)return{len:ci+1};
  const l=ct[n-1];if(l==='+')return{next:['1']};const u=(n-2)/2;return{next:['以下','以上'].concat(u<9?['+']:[])}}
 function mainNext(t,c){const n=t.length;
- if(!n)return['自分','相手','両者'];if(n===1)return OBJ;
- if(t[1]!=='モンスター')return amtNext(t.slice(2),SIGNS[t[1]],t[1]==='魔法');
- if(n===2)return sels(t[0],c);if(n===3)return acts(t[0],t[2]);
+ if(!n)return['自分','相手','両者'];if(n===1)return c.tim==='while'?['モンスター']:OBJ;
+ if(t[1]!=='モンスター')return amtNext(t.slice(2),SIGNS[t[1]],t[1]==='魔法'||t[1]==='トークン',t[1]==='トークン'?1:3); /* ピクト兵は1体まで */
+ if(n===2)return sels(t[0],c);if(n===3)return c.tim==='while'?WACT:acts(t[0],t[2]);
  const a=t[3],rest=t.slice(4);if(DUR.includes(rest[rest.length-1]))return[];
- const dur=DURA.includes(a)?DUR:[];
+ const dur=DURA.includes(a)&&c.tim!=='while'?DUR:[];
  if(a!=='BP')return rest.length?[]:dur;
  const r=amtNext(rest,SIGNS.BP);return amtDone(rest)?r.concat(dur):r}
 function split(t,c){const cs=[],used=[];let i=0;t=t||[];
  while(t[i]==='もし'){const r=condNext(t.slice(i+1),c,used);if(r.len==null)return{cs,m:null,cur:t.slice(i+1),used};
   const k=t.slice(i+1,i+1+r.len);cs.push(k);used.push(ckey(k));i+=1+r.len}
  return{cs,m:t.slice(i),used}}
-function nextTok(t,c){c=c||{m:true,tim:'attack'};const sp=split(t,c);
+function nextTok1(t,c){c=c||{m:true,tim:'attack'};const sp=split(t,c);
  if(!sp.m)return condNext(sp.cur,c,sp.used).next;
  if(!sp.m.length)return(sp.cs.length<MAXC?['もし']:[]).concat(mainNext([],c));
  return mainNext(sp.m,c)}
-const inCond=t=>!split(t).m;
+/* 「そして」で2つの効果をつなげる（〇〇し、〇〇）。2つ目にも「もし」で条件（〜なら）を付けられる。「場にいる間」はつなげられない */
+const CHAINOK=c=>!(c&&c.tim==='while');
+const lastPart=t=>{t=t||[];const i=t.indexOf('そして');return i<0?t:t.slice(i+1)};
+function nextTok(t,c){c=c||{m:true,tim:'attack'};const i=t.indexOf('そして');if(i>=0)return nextTok1(t.slice(i+1),c);
+ const r=nextTok1(t,c);return CHAINOK(c)&&parse1(t,c)?r.concat(['そして']):r}
+function parse(t,c){if(!t||!t.length)return null;const i=t.indexOf('そして');if(i<0)return parse1(t,c);
+ if(!CHAINOK(c))return null;const a=parse1(t.slice(0,i),c),b=parse1(t.slice(i+1),c);return a&&b?{...a,next:b}:null}
+const chainP=d=>{const i=(d.eff||[]).indexOf('そして');return i<0?null:[{...d,eff:d.eff.slice(0,i)},{...d,eff:d.eff.slice(i+1),p2:true}]};
+const inCond=t=>!split(lastPart(t)).m;
 const condObj=k=>{const w=k[2];if(k[0]==='ターン')return{s:'ターン',o:'',cmp:k[k.length-1]==='以下'?'le':'ge',n:k.filter(x=>x==='1').length};
  return CLOSE.includes(w)?{s:k[0],o:k[1],cmp:{なし:'none',多い:'more',少ない:'less',高い:'high',低い:'low',使った:'used',使っていない:'unused'}[w],n:0}
  :{s:k[0],o:k[1],cmp:k[k.length-1]==='以下'?'le':'ge',n:k.filter(x=>x==='1').length}};
-function parse(t,c){
+function parse1(t,c){
  if(!t||!t.length)return null;
- for(let i=0;i<t.length;i++)if(!nextTok(t.slice(0,i),c).includes(t[i]))return null;
+ for(let i=0;i<t.length;i++)if(!nextTok1(t.slice(0,i),c).includes(t[i]))return null;
  const sp=split(t,c);if(!sp.m||sp.m.length<3)return null;let m=sp.m;let dur=null;if(DUR.includes(m[m.length-1])){dur=m[m.length-1];m=m.slice(0,-1)}
  const s=m[0],o=m[1];let am,e;
  if(o==='モンスター'){const a=m[3];if(!a)return null;if(a!=='BP'){if(m.length!==4)return null;e={s,o,sel:m[2],a,n:0}}else am=m.slice(4)}else am=m.slice(2);
@@ -557,8 +571,8 @@ function parse(t,c){
 const ctxOf=d=>({m:d.kind==='m',tim:d.timing});
 const parseD=d=>parse(d.eff,ctxOf(d));
 const mainW=m=>{let x=0;for(let i=0;i<m.length;i++){x+=W[m[i]]||0;if(m[i]==='数')i+=2}return x}; /* 「数」の後の2語（誰の・何の）は長さに数えない */
-const effLen=t=>{t=t||[];const sp=split(t);return sp.cs.length+(sp.m?0:1)+mainW(sp.m||[])};
-const tokW=(t,k)=>inCond(t)?0:k==='もし'?1:k==='1'?ones(t)+1:(W[k]||0);
+const effLen=t=>{t=t||[];{const i=t.indexOf('そして');if(i>=0)return effLen(t.slice(0,i))+effLen(t.slice(i+1))+1}const sp=split(t);return sp.cs.length+(sp.m?0:1)+mainW(sp.m||[])};
+const tokW=(t,k)=>{t=lastPart(t);return inCond(t)?0:k==='もし'?1:k==='1'?ones(t)+1:(W[k]||0)};
 const ones=t=>{const sp=split(t||[]);return(sp.m||[]).filter(x=>x==='1').length};
 const tri=k=>k*(k+1)/2;
 /* 効果コスト＝（数字以外の長さ）²÷12 ＋ 数値分（1→1、2→3、3→6：数値が上がるほど数値以上に増える） */
@@ -568,16 +582,20 @@ function cntK(t){const sp=split(t||[]);const m=sp.m||[];const i=m.indexOf('数')
  const who=m[i+1],what=m[i+2],a=(typeof CST!=='undefined'&&CST.cdf[who]&&CST.cdf[who][what])||null;if(!a)return 2;
  let mean=0;for(let k=1;k<=5;k++)mean+=1-a[Math.min(k-1,a.length-1)];return Math.max(1,Math.min(5,Math.round(mean)))}
 const cntPrem=t=>{const k=cntK(t);return k?tri(k)+1:0}; /* 数が変わる柔軟さの分＋1 */
-const effCost=t=>(t&&t.length?effBase(t)+tri(ones(t))+cntPrem(t):0);
+/* ピクト兵はBP10なので、自分（両者）の場に出す効果はBP10のモンスター分に近いコストを上乗せ */
+const TOKBP=10,tokPrem=t=>{const m=split(t).m;return m&&m[1]==='トークン'&&m[0]!=='相手'?6:0};
+const effCost1=t=>(t&&t.length?effBase(t)+tri(ones(t))+cntPrem(t)+tokPrem(t):0);
+const effCost=t=>{const i=(t||[]).indexOf('そして');return i<0?effCost1(t):effCost1(t.slice(0,i))+effCost1(t.slice(i+1))+1}; /* つなぎ（そして）＋1 */
 const goodFor=e=>e.o==='次コスト'?e.n<0:e.o==='モンスター'?(e.a==='BP'&&e.n>0)||['再行動','バリア','貫通','挑発','指定攻撃','回復'].includes(e.a):e.n>0;
 /* デメリット（自分に不利／相手に有利）はコスト−1。条件付き・両者・自分の墓地除外は割引なし */
 /* 戻り値：1＝メリット（通常コスト）、-1＝デメリット（割引）、0＝条件付きで満たしにくいデメリット（コストに影響なし） */
 const isDemerit=e=>{if(!e||e.s==='両者')return false;
  if(e.s==='自分'&&['墓地','コスト','魔法'].includes(e.o)&&e.n<0)return false;if(e.s==='自分'&&e.o==='モンスター'&&e.a==='戻す')return false;if(e.s==='相手'&&e.o==='魔法')return false;
  return e.s==='自分'?!goodFor(e):goodFor(e)};
-const effSign=d=>{const e=parseD(d);if(!isDemerit(e))return 1;if(!e.cond)return -1;return condProb(d,e)>=.5?-1:0};
-/* デメリット割引：数値なし→−1、数値1→−1、2→−3、3→−6 */
-const effDisc=d=>Math.max(1,tri(ones(d.eff)||cntK(d.eff)));
+const effSign1=d=>{const e=parseD(d);if(!isDemerit(e))return 1;if(!e.cond)return -1;return condProb(d,e)>=.5?-1:0};
+const effSign=d=>{const ps=chainP(d);if(!ps)return effSign1(d);const a=ps.map(effSign1);return a.includes(1)?1:a.every(x=>x<0)?-1:0};
+/* デメリット割引：数字1つ−1、2つ−2、3つ−3（「数」も最大−3）。相手にピクト兵を出すのは小さなデメリットなので数に関係なく−1 */
+const effDisc=d=>{const e=parseD(d);if(e&&e.o==='トークン')return 1;return Math.max(1,Math.min(3,ones(d.eff)||cntK(d.eff)))};
 /* 条件の満たされやすさ（3000試合・約11万場面の実測値） */
 const CST={"tn":[0, 0.037, 0.096, 0.19, 0.263, 0.354, 0.434, 0.53, 0.606, 0.681, 0.745, 0.802, 0.85, 0.894, 0.922, 0.946, 0.959, 0.968, 0.974, 0.979, 0.982, 0.984, 0.986, 0.988, 0.989, 0.99, 0.991, 0.992, 0.993, 0.994, 0.994],"mag":0.125,"sum":[0.664, 0.966, 0.999, 1, 1, 1],"cdf":{"自分":{"ライフ":[0,0.05,0.107,0.188,0.303,0.424,0.568,0.926,0.94,0.967,1,1,1,1,1,1,1,1,1,1,1],"手札":[0.013,0.026,0.038,0.115,0.336,0.515,0.648,0.752,0.83,0.873,0.897,0.916,0.925,0.934,0.942,0.949,0.954,0.997,0.999,1,1],"山札":[0.076,0.092,0.111,0.132,0.154,0.179,0.225,0.255,0.315,0.372,0.422,0.496,0.591,0.698,0.815,0.912,0.999,1,1,1,1],"墓地":[0.459,0.645,0.745,0.803,0.836,0.868,0.893,0.926,0.945,0.961,0.974,0.985,0.992,0.997,0.998,0.999,0.999,1,1,1,1],"モンスター":[0.231,0.499,0.69,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],"コスト":[0.227,0.34,0.437,0.532,0.617,0.689,0.739,0.775,0.812,0.832,0.998,0.999,0.999,1,1,1,1,1,1,1,1],"BP合計":[0.231,0.302,0.412,0.487,0.558,0.639,0.704,0.769,0.809,0.876,0.917,0.942,0.956,0.99,0.994,0.997,0.999,0.999,1,1,1]},"相手":{"ライフ":[0,0.061,0.131,0.218,0.328,0.459,0.606,0.909,0.931,0.954,1,1,1,1,1,1,1,1,1,1,1],"手札":[0.032,0.044,0.054,0.171,0.387,0.539,0.67,0.777,0.852,0.879,0.9,0.91,0.919,0.927,0.935,0.941,0.947,0.997,0.999,1,1],"山札":[0.08,0.094,0.111,0.13,0.151,0.175,0.202,0.241,0.287,0.346,0.389,0.451,0.56,0.646,0.747,0.861,0.954,1,1,1,1],"墓地":[0.433,0.609,0.715,0.779,0.825,0.857,0.881,0.925,0.946,0.96,0.973,0.984,0.992,0.996,0.998,0.999,0.999,1,1,1,1],"モンスター":[0.393,0.63,0.746,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],"コスト":[0.353,0.504,0.602,0.692,0.743,0.79,0.812,0.827,0.847,0.859,0.998,0.999,0.999,1,1,1,1,1,1,1,1],"BP合計":[0.393,0.466,0.568,0.628,0.678,0.734,0.773,0.811,0.836,0.902,0.925,0.953,0.961,0.992,0.995,0.997,0.999,0.999,1,1,1]}},"more":{"ライフ":0.408,"手札":0.429,"山札":0.227,"墓地":0.254,"モンスター":0.4,"コスト":0.479,"BP合計":0.492},"less":{"ライフ":0.362,"手札":0.329,"山札":0.499,"墓地":0.307,"モンスター":0.221,"コスト":0.217,"BP合計":0.294},"bp":[0,0.233,0.514,0.684,0.846,0.924,1,1,1,1,1,1,1,1,1,1],"oppHigher":0.28,"oppLower":0.298};
 function condProb(d,e){if(!e||!e.conds)return 1;return e.conds.reduce((p,k)=>p*condProb1(d,k),1)} /* 複数条件は掛け算 */
@@ -596,14 +614,22 @@ function condProb1(d,k){const cd=(a,n)=>n<0?0:a[Math.min(n,a.length-1)];
 const condDisc=p=>p<.15?3:p<.3?2:p<.5?1:0;
 const condCost=d=>{const C=effCost(d.eff),e=parseD(d);if(!e||!e.cond||!C)return C;return Math.max(1,C-condDisc(condProb(d,e)))};
 /* ターン開始時・終了時は毎ターン発動するので、メリット効果のコストを2倍にする */
-const REP=d=>d.kind==='m'&&(d.timing==='start'||d.timing==='end');
+const MUL=d=>d.kind!=='m'?1:['start','end','while'].includes(d.timing)?2:['osum','mag','dmg'].includes(d.timing)?1.5:1;
+const REP=d=>MUL(d)>1,scl=(v,m)=>m===1?v:v>=0?Math.ceil(v*m):-Math.floor(-v*m);
+const REPL=d=>({start:'（毎ターン発動）',end:'（毎ターン発動）',while:'（場にいる間ずっと）'})[d.timing]||'（何度も発動しうる）';
 /* ブロック時にバリアを張る効果：ブロックするたびにアタックを無効にできるので、効果分を3倍にする */
 const BLKBAR=d=>{if(d.kind!=='m'||d.timing!=='block')return false;const e=parseD(d);return!!e&&e.o==='モンスター'&&e.a==='バリア'&&e.s!=='相手'};
 /* 続く時間：短いほど安い。アタック時・ブロック時はそのバトルには効くので割引は小さめ。ブロック時のバリアは割引なし */
 function durCost(d,C){const e=parseD(d);if(!e||!e.dur||!C||BLKBAR(d))return C;const bt=d.kind==='m'&&(d.timing==='attack'||d.timing==='block');
  const f=e.dur==='このターン'?(bt?.75:.5):(bt?.9:.75);return Math.max(1,Math.ceil(C*f))}
-const effCostD=d=>{const sg=effSign(d);if(sg>0&&BLKBAR(d))return condCost(d)*3;return(sg<0?-effDisc(d):sg===0?0:durCost(d,condCost(d)))*(REP(d)?2:1)}; /* 毎ターンのデメリットは割引も2倍 */
-const cardCost=d=>Math.max(effSign(d)<0?1:0,(d.kind==='m'?d.bp-1:0)+effCostD(d));
+const effCostD1=d=>{const sg=effSign(d);if(sg>0&&BLKBAR(d))return condCost(d)*3;return scl(sg<0?-effDisc(d):sg===0?0:durCost(d,condCost(d)),MUL(d))};
+const effCostD=d=>{const ps=chainP(d);return ps?effCostD1(ps[0])+effCostD1(ps[1])+1:effCostD1(d)}; /* 毎ターンのデメリットは割引も2倍 */
+/* コストの下限：効果付きのカードは最低1。デメリットの割引はBP分の半分まで（BP10なら最低5） */
+const costFloor=d=>!(d.eff&&d.eff.length&&parseD(d))?0:effSign(d)<0?Math.max(1,Math.ceil((d.kind==='m'?d.bp-1:0)/2)):1;
+const cardCost=d=>Math.max(costFloor(d),(d.kind==='m'?d.bp-1:0)+effCostD(d));
+/* 実際に払うコスト：「次に出すカード」の増減込み。下げても1未満にはならない（元が0のカードは0のまま） */
+const payCost=(d,nd)=>{const c=cardCost(d);return nd<0?Math.max(Math.min(c,1),c+nd):c+(nd||0)};
+const NDMAX=3; /* 次のカードのコスト増減はためても±3まで */
 const CU={ライフ:'',手札:'枚',山札:'枚',墓地:'枚',モンスター:'体',コスト:'',BP合計:''};
 const CN={ライフ:'ライフ',手札:'手札',山札:'山札',墓地:'墓地のカード',モンスター:'場のモンスター',コスト:'使用可能コスト',BP合計:'場のBP合計'};
 function condText(k){
@@ -628,7 +654,7 @@ function effParts(t,c){
   case'上限':tg=`${S}の最大コスト`;ac=`を${a}${up?'増やす':'減らす'}`;break;
   case'山札':tg=`${S}の山札`;ac=up?`に墓地のカードを${a}枚ランダムに戻す`:`の上から${a}枚を墓地に送る`;break;
   case'墓地':tg=`${S}の墓地`;ac=up?`のカードを${a}枚ランダムに手札に戻す`:`のカードを${a}枚ランダムに除外する`;break;
-  case'トークン':tg=`${S}の場にピクト兵（BP1）`;ac=`を${a}体出す`;break;
+  case'トークン':tg=`${S}の場にピクト兵（BP${TOKBP}）`;ac=`を${a}体出す`;break;
   case'魔法':tg=`${S}の魔法`;ac=up?'をこのターンもう1枚使えるようにする':'を封じる（相手なら次のターン）';break;
   case'探索':tg=`${S}の山札のモンスター`;ac=`を${a}枚ランダムに手札に加える`;break;
   case'蘇生':tg=`${S}の墓地のモンスター`;ac=`を${a}体ランダムに場に復活させる`;break;
@@ -640,37 +666,48 @@ function effParts(t,c){
     挑発:'に挑発を与える（相手の指定アタックはこのモンスターにしかできない）',封印:'の効果を封印する',奪取:'を奪って自分の場に出す',回復:'のBPを元の値まで回復する',指定攻撃:'に指定アタックを与える（相手モンスターを選んでアタックできる）'})[e.a]}}
  if(e.cnt)ac+='（最大5）';
  const sp=split(t,c),m=sp.m.filter(x=>!DUR.includes(x)),cut=e.o==='モンスター'?3:2;
- const out=[];(e.conds||[]).forEach((k,i)=>out.push({t:(i?'かつ':'')+condText(k),w:1,k:'cond'}));
+ const out=[];(e.conds||[]).forEach((k,i)=>{let ct=condText(k);if(c&&c.tim==='while')ct=ct.replace(/の時、$/,'の間、').replace(/時、$/,'間、');out.push({t:(i?'かつ':'')+ct,w:1,k:'cond'})});
  out.push({t:tg,w:mainW(m.slice(0,cut)),k:'tg'},{t:ac,w:mainW(m.slice(cut)),k:'ac'});
  if(e.dur)out.push({t:e.dur==='このターン'?'（このターンだけ）':'（次の自分のターンまで）',w:0,k:'dur'});
  return out}
-function effText(t,c){const p=effParts(t,c);if(!p)return t&&t.length?'（効果が未完成）':'';return p.map(x=>x.t).join('')}
+function effText1(t,c){const p=effParts(t,c);if(!p)return t&&t.length?'（効果が未完成）':'';return p.map(x=>x.t).join('')}
+/* 1つ目の効果の動詞を「〜し、」の形にする */
+function renyou(s){const m=s.match(/^(.*?)((?:（[^）]*）)*)$/);let b=m[1];
+ if(/する$/.test(b))b=b.slice(0,-2)+'し';else if(/す$/.test(b))b=b.slice(0,-1)+'し';else if(/く$/.test(b))b=b.slice(0,-1)+'き';
+ else if(/(張|送)る$/.test(b))b=b.slice(0,-1)+'り';else if(/る$/.test(b))b=b.slice(0,-1);return b+m[2]}
+const ifText=s=>s.replace(/の時、$/,'なら、').replace(/時、$/,'なら、'); /* 2つ目の条件は「〜なら、」 */
+function chainSegs(a,b){if(!a||!b)return null;a=a.map(x=>({...x}));b=b.map(x=>x.k==='cond'?{...x,t:ifText(x.t)}:x);
+ const ac=a.filter(x=>x.k==='ac').pop();if(ac)ac.t=renyou(ac.t);return a.concat([{t:'、',c:1,w:1,k:'and'}],b)}
+function effText(t,c){const i=(t||[]).indexOf('そして');if(i<0)return effText1(t,c);
+ const p=chainSegs(effParts(t.slice(0,i),c),effParts(t.slice(i+1),c));return p?p.map(x=>x.t).join(''):'（効果が未完成）'}
+function effSegs(d){const ps=chainP(d);if(!ps)return effSegs1(d);return chainSegs(effSegs1(ps[0]),effSegs1(ps[1]))}
 /* 各区切りのコスト影響：効果コストを長さの比で配分（合計は効果コストと一致）。デメリットは動作に−1 */
-function effSegs(d){
+function effSegs1(d){
  const p=effParts(d.eff,ctxOf(d));if(!p)return null;
  if(effSign(d)===0){p.forEach(x=>x.c=0);p.find(x=>x.k==='ac').dm0=true;return p}
- if(effSign(d)<0){p.forEach(x=>x.c=0);const ac0=p.find(x=>x.k==='ac');ac0.c=-effDisc(d);ac0.dm=true;if(REP(d))p.push({t:'（毎ターン発動）',c:-effDisc(d),k:'rep',dm:true});return p}
+ if(effSign(d)<0){p.forEach(x=>x.c=0);const ac0=p.find(x=>x.k==='ac');ac0.c=-effDisc(d);ac0.dm=true;if(REP(d))p.push({t:REPL(d),c:scl(-effDisc(d),MUL(d))+effDisc(d),k:'rep',dm:true});return p}
  const k=ones(d.eff),acs=p.find(x=>x.k==='ac');acs.w-=k;
  const C=effBase(d.eff),L=p.reduce((x,s)=>x+s.w,0)||1;
  p.forEach(s=>{const v=C*s.w/L;s.c=Math.floor(v);s.f=v-s.c});
  let r=C-p.reduce((x,s)=>x+s.c,0);[...p].sort((a,b)=>b.f-a.f).forEach(s=>{if(r>0){s.c++;r--}});
- acs.c+=tri(k)+cntPrem(d.eff);
+ acs.c+=tri(k)+cntPrem(d.eff)+tokPrem(d.eff);
  const C1=effCost(d.eff),C2c=condCost(d);if(C2c<C1){const cs=p.find(x=>x.k==='cond');cs.c-=C1-C2c;cs.cd=true}
  const C2=durCost(d,C2c),ds=p.find(x=>x.k==='dur');if(ds)ds.c=C2-C2c;
  if(BLKBAR(d)&&C2)p.push({t:'（ブロックのたびに発動 ×3）',c:C2*2,k:'rep'});
- else if(REP(d)&&C2)p.push({t:'（毎ターン発動）',c:C2,k:'rep'})
+ else if(REP(d)&&C2)p.push({t:REPL(d),c:scl(C2,MUL(d))-C2,k:'rep'})
  return p}
 const effTextD=d=>effText(d.eff,ctxOf(d));
 /* ===== engine (host authoritative) ===== */
 function newGame(names,decks,onChange,rng=Math.random){
  let uidc=1,seq=0;const G={p:[],turn:0,tn:0,pend:null,log:[],over:null,q:[],after:null};
- const TOKEN={kind:'m',name:'ピクト兵',bp:1,timing:'summon',eff:[],art:{bg:0,head:0,body:0,legs:0,weapon:0,col:0,fx:0},tok:true};
+ const TOKEN={kind:'m',name:'ピクト兵',bp:TOKBP,timing:'summon',eff:[],art:{bg:0,head:0,body:0,legs:0,weapon:0,col:0,fx:0},tok:true};
  const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
  for(let i=0;i<2;i++){const deck=[];decks[i].forEach(d=>{const n=Math.min(3,Math.max(1,d.cnt||2));for(let k=0;k<n;k++)deck.push({uid:uidc++,d})});
   G.p.push({name:names[i],deck:shuffle(deck),hand:[],field:[null,null,null],grave:[],life:7,max:1,cost:0,mod:0,magic:false,nomag:false})}
  const log=(k,t,x)=>{G.log.push({k,t,id:++seq,...(x||{})});if(G.log.length>80)G.log.shift()};
  const life=(pi,d,why)=>{const P=G.p[pi];P.life=Math.min(10,P.life+d);log(d<0?'dmg':'heal',`${P.name} のライフ ${d>0?'+':''}${d}${why?`（${why}）`:''} → ${P.life}`,{pi});
-  if(P.life<=0&&!G.over){G.over={winner:1-pi};G.pend=null;G.q=[];G.after=null;log('end',`${G.p[1-pi].name} の勝利！`,{pi:1-pi})}};
+  if(P.life<=0&&!G.over){G.over={winner:1-pi};G.pend=null;G.q=[];G.after=null;log('end',`${G.p[1-pi].name} の勝利！`,{pi:1-pi})}
+  else if(d<0&&!G.over)queueT(pi,'dmg')};
  const draw=(pi,n)=>{const P=G.p[pi];for(let k=0;k<n;k++){const c=P.deck.pop();if(!c){life(pi,-1,'山札切れ');if(G.over)return;continue}P.hand.push(c)}};
  const findMon=uid=>{for(let pi=0;pi<2;pi++){const i=G.p[pi].field.findIndex(m=>m&&m.uid===uid);if(i>=0)return{pi,i,m:G.p[pi].field[i]}}return null};
  const has=(m,t)=>m.d.timing===t&&!m.sil&&m.d.eff.length&&parseD(m.d);
@@ -679,7 +716,18 @@ function newGame(names,decks,onChange,rng=Math.random){
   if(m.bar){m.bar=false;log('eff',`${m.d.name} はバリアで破壊を防いだ`);return false}
   G.p[pi].field[i]=null;if(!m.d.tok)G.p[pi].grave.push(m.d);log('des',`${m.d.name} は破壊された${why?`（${why}）`:''}`,{a:m.uid,pi});
   return true};
- const queueT=(pi,t)=>G.p[pi].field.forEach(m=>{if(m&&has(m,t))G.q.push({o:pi,d:m.d,src:m.uid})});
+ /* 「相手が召喚した時」「魔法を使った時」「ダメージを受けた時」は1体につき1ターン2回まで（連鎖の止まらない組み合わせを防ぐ） */
+ const LIM={osum:2,mag:2,dmg:2};
+ const queueT=(pi,t)=>G.p[pi].field.forEach(m=>{if(!m||!has(m,t))return;if(LIM[t]){if(m.tcT!==G.tn){m.tcT=G.tn;m.tc=0}if(m.tc>=LIM[t])return;m.tc++}G.q.push({o:pi,d:m.d,src:m.uid})});
+ /* 「場にいる間」：毎回いったん全部外してから、条件を満たすものだけ付け直す */
+ const aura=()=>{const all=[];G.p.forEach(Px=>Px.field.forEach(m=>{if(m)all.push(m)}));
+  all.forEach(M=>{if(!M.au)return;M.au.forEach(x=>{if(x.t==='bp')M.bp=Math.max(0,M.bp-x.v);else M[x.t]=false});M.au=null});
+  G.p.forEach((Px,pi)=>Px.field.forEach(S=>{if(!S||!has(S,'while'))return;const e=parseD(S.d);if(!e||!condOK(e,pi,S.uid,null))return;
+   const pool=(e.s==='両者'?[pi,1-pi]:[e.s==='自分'?pi:1-pi]).flatMap(q=>G.p[q].field.filter(Boolean));let list;
+   switch(e.sel){case'この':list=[S];break;case'他全':list=pool.filter(m=>m!==S);break;case'最強':list=pool.length?[pool.reduce((a,b)=>b.bp>a.bp?b:a)]:[];break;
+    case'最弱':list=pool.length?[pool.reduce((a,b)=>b.bp<a.bp?b:a)]:[];break;default:list=pool}
+   list.forEach(M=>{const au=M.au||(M.au=[]);if(e.a==='BP'){const o=M.bp;M.bp=Math.max(0,M.bp+e.n);au.push({t:'bp',v:M.bp-o})}
+    else{const f={貫通:'unb',挑発:'tnt',指定攻撃:'snp'}[e.a];if(f&&!M[f]){M[f]=true;au.push({t:f})}}})}))};
  /* 期限つきの効果を元に戻す（BPの増減・状態） */
  const expire=()=>G.p.forEach(Px=>Px.field.forEach(m=>{if(!m||!m.tmp)return;m.tmp=m.tmp.filter(x=>{if(x.exp>G.tn)return true;
    if(x.t==='bp'){m.bp=Math.max(0,m.bp-x.v);log('sys',`${m.d.name} の一時的なBP変化が終わった（BP → ${m.bp}）`)}else{m[x.t]=false;log('sys',`${m.d.name} の一時的な効果が終わった`)}return false})}));
@@ -696,7 +744,11 @@ function newGame(names,decks,onChange,rng=Math.random){
    if(k.cmp==='high')return!!me&&f.m.bp>me.m.bp;if(k.cmp==='low')return!!me&&f.m.bp<me.m.bp;return cmpN(f.m.bp,k)}
   const side=k.s==='自分'?owner:1-owner,v=cval(G.p[side],k.o),w=cval(G.p[1-side],k.o);
   return k.cmp==='none'?v===0:k.cmp==='more'?v>w:k.cmp==='less'?v<w:cmpN(v,k)};
- function resolve(owner,d,src,done,foe){
+ /* 2つつながった効果：最初の条件を満たせば1つ目→2つ目（2つ目の条件はその時に判定）の順に */
+ function resolve(owner,d,src,done,foe){const ps=chainP(d);if(!ps)return resolve1(owner,d,src,done,foe);
+  const e=parseD(ps[0]);if(!e||G.over)return done();if(!condOK(e,owner,src,foe)){log('sys',`${d.name}：条件を満たしていない`);return done()}
+  resolve1(owner,ps[0],src,()=>{if(G.over)return;resolve1(owner,ps[1],src,done,foe)},foe)}
+ function resolve1(owner,d,src,done,foe){
   let e=parseD(d);if(!e||G.over)return done();
   if(!condOK(e,owner,src,foe)){log('sys',`${d.name}：条件を満たしていない`);return done()}
   if(e.cnt){const cs=e.cnt.s==='自分'?owner:1-owner,Pc=G.p[cs],v=Math.min(5,e.cnt.o==='モンスター'?Pc.field.filter(Boolean).length:e.cnt.o==='手札'?Pc.hand.length:Pc.grave.length);
@@ -750,7 +802,7 @@ function newGame(names,decks,onChange,rng=Math.random){
     case'魔法':if(e.n>0){if(s===G.turn){P.magic=false;log('eff',`${P.name} はもう1枚魔法を使える`)}else log('sys','効果なし')}else{if(s===G.turn)P.magic=true;else P.nomag=true;log('eff',`${P.name} は魔法を封じられた`)}break;
     case'探索':{let k=0;for(;k<a;k++){const ix=P.deck.map((c,j)=>c.d.kind==='m'?j:-1).filter(j=>j>=0);if(!ix.length)break;const c=P.deck.splice(ix[Math.floor(rng()*ix.length)],1)[0];P.hand.push(c)}log(k?'eff':'sys',k?`${P.name} は山札からモンスターを${k}枚加えた`:'山札にモンスターがいない');break}
     case'手札モンスター':{let k=0;P.hand.forEach(c=>{if(c.d.kind==='m'){c.bpb=(c.bpb||0)+e.n;k++}});log(k?'eff':'sys',k?`${P.name} の手札のモンスター${k}枚のBP ${e.n>0?'+':''}${e.n}`:'手札にモンスターがいない');break}
-    case'次コスト':P.nd=(P.nd||0)+e.n;log('eff',`${P.name} が次に出すカードのコスト ${e.n>0?'+':''}${e.n}`);break;
+    case'次コスト':P.nd=Math.max(-NDMAX,Math.min(NDMAX,(P.nd||0)+e.n));log('eff',`${P.name} が次に出すカードのコスト ${e.n>0?'+':''}${e.n}`);break;
     case'蘇生':{let k=0;for(;k<a;k++){const i=P.field.findIndex(x=>!x),ix=P.grave.map((g,j)=>g.kind==='m'?j:-1).filter(j=>j>=0);if(i<0||!ix.length)break;const d2=P.grave.splice(ix[Math.floor(rng()*ix.length)],1)[0];P.field[i]=mk(d2);P.field[i].atk=true;log('sum',`${P.name} の ${d2.name} が墓地から復活`,{a:P.field[i].uid,pi:s})}if(!k)log('sys','復活できるモンスターがいない');break}
    }
    if(G.over)return;
@@ -763,7 +815,7 @@ function newGame(names,decks,onChange,rng=Math.random){
    if(G.after){const f=G.after;G.after=null;f();continue}
    break}
   if(guard>=300){G.q=[];log('sys','効果の連鎖が多すぎるため打ち切り')}}
- const ch=()=>{drain();onChange&&onChange();return true};
+ const ch=()=>{drain();aura();onChange&&onChange();return true};
  const canAtk=(m,O)=>!m.atk;
  function act(pi,a){
   if(G.over||!a)return false;
@@ -773,12 +825,12 @@ function newGame(names,decks,onChange,rng=Math.random){
   if(pi!==G.turn||G.q.length||G.after)return false;
   const P=G.p[pi],O=G.p[1-pi];
   if(a.t==='summon'||a.t==='magic'){
-   const hi=P.hand.findIndex(c=>c.uid===a.uid);if(hi<0)return false;const c=P.hand[hi],cost=Math.max(0,cardCost(c.d)+(P.nd||0));
+   const hi=P.hand.findIndex(c=>c.uid===a.uid);if(hi<0)return false;const c=P.hand[hi],cost=payCost(c.d,P.nd||0);
    if(cost>P.cost)return false;
    if(a.t==='summon'){const s=a.slot;if(c.d.kind!=='m'||!(s>=0&&s<3)||P.field[s])return false;
     P.cost-=cost;P.nd=0;P.tSum=(P.tSum||0)+1;P.hand.splice(hi,1);const M=mk(c.d,c.uid);if(c.bpb)M.bp=Math.max(0,c.d.bp+c.bpb);P.field[s]=M;log('sum',`${P.name} は ${c.d.name}（BP${M.bp}）を召喚`,{a:c.uid,pi});
-    if(has(M,'summon'))resolve(pi,c.d,c.uid,()=>{});}
-   else{if(c.d.kind!=='s'||P.magic)return false;P.cost-=cost;P.nd=0;P.tMag=true;P.hand.splice(hi,1);P.magic=true;P.grave.push(c.d);log('mag',`${P.name} は魔法 ${c.d.name} を使用`,{d:c.d,pi});resolve(pi,c.d,null,()=>{})}
+    if(has(M,'summon'))resolve(pi,c.d,c.uid,()=>{});queueT(1-pi,'osum')}
+   else{if(c.d.kind!=='s'||P.magic)return false;P.cost-=cost;P.nd=0;P.tMag=true;P.hand.splice(hi,1);P.magic=true;P.grave.push(c.d);log('mag',`${P.name} は魔法 ${c.d.name} を使用`,{d:c.d,pi});resolve(pi,c.d,null,()=>{});queueT(pi,'mag')}
    return ch();
   }
   if(a.t==='attack'){
@@ -788,7 +840,7 @@ function newGame(names,decks,onChange,rng=Math.random){
    if(a.target!=null){if(!m.snp||m.unb)return false;tg=om.find(x=>x.uid===a.target);if(!tg||(tn.length&&!tg.tnt))return false}
    m.atk=true;if(m.bar){m.bar=false;log('eff',`${m.d.name} のバリアは攻撃のために外れた`)}
    log('atk',tg?`${m.d.name} が ${tg.d.name} を指定してアタック`:`${m.d.name} がアタック`,{a:m.uid,pi});
-   const fight=B0=>{if(G.over)return;const A=findMon(m.uid),B=findMon(B0.uid);if(!A||!B){log('sys','バトルは起きなかった');return}
+   const fight=B0=>{if(G.over)return;aura();const A=findMon(m.uid),B=findMon(B0.uid);if(!A||!B){log('sys','バトルは起きなかった');return}
     log('sys',`バトル BP${A.m.bp} 対 BP${B.m.bp}`);
     const Am=A.m,Bm=B.m;let x=false,y=false;
     if(Bm.bar){Bm.bar=false;log('eff',`${Bm.d.name} のバリアがアタックを防いだ（どちらも破壊されない）`);return}
@@ -844,7 +896,7 @@ function cpuMove(g,pi){
   if(e.o==='蘇生'&&self&&!P.grave.some(x=>x.kind==='m'))return isSum;
   if(e.o==='魔法'&&self&&e.n>0)return isSum;
   return self===good||isSum};
- const pc=c=>Math.max(0,cardCost(c.d)+(P.nd||0));
+ const pc=c=>payCost(c.d,P.nd||0);
  if(!P.magic){const s=P.hand.filter(c=>c.d.kind==='s'&&pc(c)<=P.cost&&useful(c.d,false));if(s.length)return{t:'magic',uid:s[0].uid}}
  const slot=P.field.findIndex(x=>!x);
  if(slot>=0){const ms=P.hand.filter(c=>c.d.kind==='m'&&pc(c)<=P.cost).sort((a,b)=>cardCost(b.d)-cardCost(a.d));if(ms.length)return{t:'summon',uid:ms[0].uid,slot}}
@@ -1221,7 +1273,7 @@ function rBody(i){
  case 5:{const ex=[['効果なし（BP4）',rc('a',4,[])],['相手のライフを1減らす',rc('a',4,['相手','ライフ','-','1'])],['相手のライフを2減らす',rc('a',4,['相手','ライフ','-','1','-','1'])],['自分のライフを1減らす（デメリット）',rc('a',4,['自分','ライフ','-','1'])],['ライフ2以下の時だけ、相手のライフを1減らす',rc('a',4,['もし','自分','ライフ','+','1','+','1','以下','相手','ライフ','-','1'])],['ターン開始時に相手のライフを1減らす',rc('a',4,['相手','ライフ','-','1'],'start')]];
   return`<div class="rformula">${chip('コスト')}＝${chip('BP − 1','r')}＋${chip('効果分','b')}<small>（魔法は効果分だけ）</small></div>
   <div class="rbox"><b>効果分の決まり方</b><ul class="rlist"><li>言葉の長さ（数字以外）が長いほど高い：長さ²÷12</li><li>数字は上がるほど急に高くなる：1→+1、2→+3、3→+6</li></ul></div>
-  <div class="rbox"><b>コストが変わるもの</b><ul class="rlist"><li><b>デメリット</b>（自分に不利・相手に有利）：割引（数値なし・1→−1、2→−3、3→−6）。最低コスト1。条件付きのデメリットは、条件が満たされやすい（50%以上）時だけ割引、満たされにくい時はコストに影響しない</li><li><b>満たしにくい条件</b>：目安が50%未満−1、30%未満−2、15%未満−3</li><li><b>毎ターン発動</b>（ターン開始時・終了時）：メリットは2倍、デメリットの割引も2倍</li><li><b>ブロック時にバリアを張る効果</b>：ブロックのたびにアタックを無効にできるので、効果分が3倍</li></ul></div>
+  <div class="rbox"><b>コストが変わるもの</b><ul class="rlist"><li><b>ピクト兵（BP10）</b>：自分（両者）の場に出す効果はコスト＋6。相手の場に出すのはデメリット（−1）</li><li><b>デメリット</b>（自分に不利・相手に有利）：割引（数値なし・1→−1、2→−2、3→−3。相手にピクト兵を出す効果は−1だけ）。割引はBP分の半分まで（BP10なら最低コスト5）。効果付きのカードは最低コスト1。条件付きのデメリットは、条件が満たされやすい（50%以上）時だけ割引、満たされにくい時はコストに影響しない</li><li><b>満たしにくい条件</b>：目安が50%未満−1、30%未満−2、15%未満−3</li><li><b>毎ターン発動</b>（ターン開始時・終了時）：メリットは2倍、デメリットの割引も2倍</li><li><b>ブロック時にバリアを張る効果</b>：ブロックのたびにアタックを無効にできるので、効果分が3倍</li></ul></div>
   <table class="rtab"><thead><tr><th>BP4のモンスターに付けた効果</th><th>コスト</th></tr></thead><tbody>${ex.map(([t,d])=>`<tr><td>${t}</td><td><span class="gem mg">${cardCost(d)}</span></td></tr>`).join('')}</tbody></table>
   <p class="hint">カードの効果文の下線と小さな数字（＋1、−1など）で、どこがコストに効いているか分かる。</p>`}
  case 6:{const st=[['凍結','f','次の自分のターン、アタックできない'],['バリア','b','効果での破壊を1回防ぐ。アタックを受けるとバリアだけ外れる'],['貫通','u','アタックがブロックされず、直接ライフを削る'],['挑発','t','相手の指定アタックはこのモンスターにしかできない'],['指定','p','相手モンスターを選んでアタックできる'],['封印','s','効果が発動しない']];
@@ -1230,7 +1282,9 @@ function rBody(i){
   <p><b>横向き＝タップ</b>：このターンはもうアタックできない（アタック済み・凍結・効果で場に出たターン）。</p></div>
   <p class="hint">BPの札が緑なら元より高く、濃い赤なら低い（消耗や効果）。</p>`}
  case 7:{const g=(t,l)=>`<div class="rbox"><b>${t}</b><div class="rgl">${l.map(([a,b])=>`<span><i>${a}</i>${b}</span>`).join('')}</div></div>`;
-  return g('何を',[['ライフ','増減'],['手札','＋引く／−ランダムに捨てる'],['コスト','このターンの使用可能コスト'],['上限','最大コスト'],['山札','−上から墓地へ／＋墓地から山札へ'],['墓地','＋手札に回収／−除外'],['トークン','BP1のピクト兵を出す'],['魔法','＋もう1枚使える／−封じる'],['探索','山札のモンスターを手札へ'],['蘇生','墓地のモンスターを場へ'],['手札モンスター','手札のモンスター全てのBP±（出した時に反映）'],['次コスト','次に出すカードのコスト±']])+
+  return g('何を',[['ライフ','増減'],['手札','＋引く／−ランダムに捨てる'],['コスト','このターンの使用可能コスト'],['上限','最大コスト'],['山札','−上から墓地へ／＋墓地から山札へ'],['墓地','＋手札に回収／−除外'],['トークン','BP10のピクト兵を1体出す（自分の場なら高コスト）'],['魔法','＋もう1枚使える／−封じる'],['探索','山札のモンスターを手札へ'],['蘇生','墓地のモンスターを場へ'],['手札モンスター','手札のモンスター全てのBP±（出した時に反映）'],['次コスト','次に出すカードのコスト±']])+
+  g('いつ（タイミング）',[['召喚時・アタック時・ブロック時',''],['ターン開始時・終了時','毎ターン（コスト×2）'],['相手が召喚した時・魔法を使った時・ダメージを受けた時','何度も起こる（コスト×1.5、1体につき1ターン2回まで）'],['場にいる間','条件を満たしている間ずっと（モンスターのBP・貫通・挑発・指定攻撃のみ、コスト×2）']])+
+  g('つなぐ',[['そして','「〇〇し、〇〇」と2つ目の効果をつなげる（コスト＋1）。2つ目に「もし」を付けると「〜なら」になる']])+
   g('どれだけ',[['＋／−の後に1','1ずつ重ねる（最大3）'],['数','「自分／相手」の「モンスター・手札・墓地」の数だけ（最大5）']])+
   g('続く時間（モンスターの効果の最後）',[['なし','ずっと'],['このターン','このターンの終わりまで'],['次ターンまで','次の自分のターンが始まるまで'],['※','短いほど安い']])+
   g('どのモンスター',[['1体','選ぶ'],['ランダム','くじ'],['最強／最弱','BPが一番高い／低い'],['全','全部'],['この','このカード自身'],['他全','自分以外全部'],['バトル相手','戦う相手（アタック時・ブロック時）']])+
@@ -1283,8 +1337,9 @@ function pickPart(k,art,draw,apply){
 const SHARE_TOK=['自分','相手','両者','ライフ','手札','コスト','上限','山札','墓地','トークン','魔法','探索','蘇生','モンスター',
  '1体','全','この','最強','最弱','ランダム','他全','バトル相手','BP','破壊','戻す','山札へ','凍結','再行動','バリア','貫通','挑発','封印','奪取','指定攻撃','回復',
  '+','-','1','もし','以下','以上','なし','多い','少ない','高い','低い','BP合計',
- '手札モンスター','次コスト','数','このターン','次ターンまで','ターン','使った','使っていない','召喚'];
-const SHARE_TIM=['summon','attack','block','start','end'];
+ '手札モンスター','次コスト','数','このターン','次ターンまで','ターン','使った','使っていない','召喚','そして'];
+const SHARE_TIM=['summon','attack','block','start','end','osum','mag','dmg','while']; /* 7以上は 7＋3ビットで表す */
+const putTim=(w,t)=>{const i=Math.max(0,SHARE_TIM.indexOf(t));if(i<7)w.put(i,3);else{w.put(7,3);w.put(i-7,3)}},getTim=r=>{let i=r.get(3);if(i===7)i=7+r.get(3);return SHARE_TIM[i]||'summon'};
 function bitW(){const b=[];let cur=0,n=0;return{put(v,w){for(let i=w-1;i>=0;i--){cur=cur<<1|((v>>i)&1);if(++n===8){b.push(cur);cur=0;n=0}}},
  str(s){const a=[...String(s)].slice(0,16);this.put(a.length,5);a.forEach(ch=>{const c=ch.codePointAt(0);if(c<0x10000)this.put(c,16);else this.put(0x3013,16)})},
  bytes(){return n?[...b,cur<<(8-n)]:b}}}
@@ -1313,23 +1368,23 @@ const encodeDeck=dk=>encodeDeck2(dk);
 function encodeDeck2(dk){const w=bitW();w.put(2,4);putName(w,dk.name);
  ART7.forEach(k=>w.put(dk.cover.art[k]||0,5));w.put(dk.cover.frame,3);w.put(dk.cover.pat,3);w.put(dk.cover.fig?1:0,1);
  w.put(dk.mat.col,3);w.put(dk.mat.pat,3);w.put(dk.mat.emb,3);
- dk.cards.forEach(c=>{w.put(c.kind==='s'?1:0,1);w.put(c.bp-1,4);w.put(Math.max(0,SHARE_TIM.indexOf(c.timing)),3);w.put((c.cnt||2)-1,2);putName(w,c.name);
+ dk.cards.forEach(c=>{w.put(c.kind==='s'?1:0,1);w.put(c.bp-1,4);putTim(w,c.timing);w.put((c.cnt||2)-1,2);putName(w,c.name);
   ART7.forEach(k=>w.put(c.art[k]||0,5));const e=c.eff.filter(t=>t!=='1'&&SHARE_TOK.includes(t)).slice(0,63);w.put(e.length,6);e.forEach(t=>w.put(SHARE_TOK.indexOf(t),6))});
  return b64u(w.bytes())}
 function decodeDeck2(r){const name=getName(r);
  const ca={};ART7.forEach(k=>ca[k]=r.get(5));const cover={art:ca,frame:r.get(3),pat:r.get(3),fig:!!r.get(1)};const mat={col:r.get(3),pat:r.get(3),emb:r.get(3)};
- const cards=[];for(let i=0;i<10;i++){const kind=r.get(1)?'s':'m',bp=r.get(4)+1,timing=SHARE_TIM[r.get(3)]||'summon',cnt=r.get(2)+1,nm=getName(r);
+ const cards=[];for(let i=0;i<10;i++){const kind=r.get(1)?'s':'m',bp=r.get(4)+1,timing=getTim(r),cnt=r.get(2)+1,nm=getName(r);
   const art={};ART7.forEach(k=>art[k]=r.get(5));const n=r.get(6),eff=[];for(let j=0;j<n;j++){const t=SHARE_TOK[r.get(6)];if(t==='数'&&eff[eff.length-1]==='1')eff.pop();eff.push(t);if(t==='+'||t==='-')eff.push('1')}cards.push({kind,bp,timing,cnt,name:nm,art,eff})}
  return{name,cover,mat,cards}}
 function encodeDeck1(dk){const w=bitW();w.put(1,4);w.str(dk.name);
  ART7.forEach(k=>w.put(dk.cover.art[k]||0,5));w.put(dk.cover.frame,3);w.put(dk.cover.pat,3);w.put(dk.cover.fig?1:0,1);
  w.put(dk.mat.col,3);w.put(dk.mat.pat,3);w.put(dk.mat.emb,3);
- dk.cards.forEach(c=>{w.put(c.kind==='s'?1:0,1);w.put(c.bp-1,4);w.put(Math.max(0,SHARE_TIM.indexOf(c.timing)),3);w.put((c.cnt||2)-1,2);w.str(c.name);
+ dk.cards.forEach(c=>{w.put(c.kind==='s'?1:0,1);w.put(c.bp-1,4);putTim(w,c.timing);w.put((c.cnt||2)-1,2);w.str(c.name);
   ART7.forEach(k=>w.put(c.art[k]||0,5));const e=c.eff.filter(t=>SHARE_TOK.includes(t)).slice(0,63);w.put(e.length,6);e.forEach(t=>w.put(SHARE_TOK.indexOf(t),7))});
  return b64u(w.bytes())}
 function decodeDeck(code){const r=bitR(ub64u(code)),v=r.get(4);if(v===2)return decodeDeck2(r);if(v!==1)throw 0;const name=r.str();
  const ca={};ART7.forEach(k=>ca[k]=r.get(5));const cover={art:ca,frame:r.get(3),pat:r.get(3),fig:!!r.get(1)};const mat={col:r.get(3),pat:r.get(3),emb:r.get(3)};
- const cards=[];for(let i=0;i<10;i++){const kind=r.get(1)?'s':'m',bp=r.get(4)+1,timing=SHARE_TIM[r.get(3)]||'summon',cnt=r.get(2)+1,nm=r.str();
+ const cards=[];for(let i=0;i<10;i++){const kind=r.get(1)?'s':'m',bp=r.get(4)+1,timing=getTim(r),cnt=r.get(2)+1,nm=r.str();
   const art={};ART7.forEach(k=>art[k]=r.get(5));const n=r.get(6),eff=[];for(let j=0;j<n;j++)eff.push(SHARE_TOK[r.get(7)]);cards.push({kind,bp,timing,cnt,name:nm,art,eff})}
  return{name,cover,mat,cards}}
 /* 貼り付けられたもの（URL・短いコード・前の長いコード）を読む */
@@ -1446,16 +1501,24 @@ function checkSharedURL(){const m=location.hash.match(/^#d=([A-Za-z0-9_-]+)/);if
  $('#sAdd').onclick=()=>{if(full)DB.list[DB.cur]=dk;else{DB.list.push(dk);DB.cur=DB.list.length-1}saveDB();closeModal();renderTitle();toast(`「${dk.name}」を追加しました`)}}
 
 /* ===== editor ===== */
-let ed=null,edI=0;
-function openEditor(i){edI=i;ed=JSON.parse(JSON.stringify(BD().cards[i]));show('editor');$('#edName').value=ed.name;renderEditor();$('#editor').scrollTop=0}
+let ed=null,edI=0,edE=null; /* edE：途中から書き換え中 {orig,i,mode:'rep'|'ins',tail} */
+/* 書き換え中、後ろの言葉（tail）がそのままつながるなら自動でつなげて終了 */
+function edTry(){if(!edE)return false;const c=ctxOf(ed),t=ed.eff.slice();for(const x of edE.tail){if(!nextTok(t,c).includes(x))return false;t.push(x)}ed.eff=t;edE=null;return true}
+function edMode(m){const o=edE.orig,i=edE.i;edE.mode=m;ed.eff=o.slice(0,i);edE.tail=m==='ins'?o.slice(i):o.slice(i+1)}
+function edSel(i){if(edE)ed.eff=edE.orig.slice();edE={orig:ed.eff.slice(),i};edMode('rep');renderEditor()}
+function edEnd(){if(edE){ed.eff=edE.orig.slice();edE=null}}
+function openEditor(i){edI=i;edE=null;ed=JSON.parse(JSON.stringify(BD().cards[i]));show('editor');$('#edName').value=ed.name;renderEditor();$('#editor').scrollTop=0}
 function renderEdPrev(){
  $('#edPrev').innerHTML=cardHTML(ed);
  const bpC=ed.kind==='m'?ed.bp-1:0,eC=effCost(ed.eff),tot=cardCost(ed);
  const sg=effSign(ed),dc=effCostD(ed);
  const ce=parseD(ed),cp=ce&&ce.cond?condProb(ed,ce):null,cdsc=cp!=null&&effSign(ed)>0&&!isDemerit(ce)?Math.min(condDisc(cp),Math.max(0,effCost(ed.eff)-1)):0;
- $('#edCost').innerHTML=`<div style="display:flex;align-items:center;gap:8px"><span class="gem" style="font-size:16px">${tot}</span><span>コスト（召喚・使用に払う）</span></div>${ed.kind==='m'?`<div style="display:flex;align-items:center;gap:8px;margin-top:6px"><span class="bpb">BP ${ed.bp}</span><span>バトルの強さ</span></div>`:''}<div style="margin-top:6px">${ed.kind==='m'?`BP分 ${bpC} ＋ `:''}効果分 ${dc>0?dc:dc<0?'−'+(-dc):0}（長さ ${effLen(ed.eff)}）${sg<0?'<br><span style="color:var(--mint)">デメリット効果のためコスト−1</span>':ce&&ce.cond&&isDemerit(ce)?(effSign(ed)<0?'<br><span style="color:var(--mint)">条件付きのデメリット：満たされやすいので割引あり</span>':'<br><span style="color:#b8d6d1">条件付きのデメリット：満たされにくいので割引なし（コストは増えない）</span>'):''}${cp!=null?`<br><span style="color:#b8d6d1">条件が満たされる目安：約${Math.round(cp*100)}%${cdsc?`（満たしにくいので−${cdsc}）`:''}</span>`:''}${tot>bpC+dc?'<br><span style="color:#b8d6d1">デメリット割引は最低コスト1まで</span>':''}${tot>10?'<br><span style="color:#ff9d7e">コスト10を超えると出せません</span>':''}</div>`;
+ $('#edCost').innerHTML=`<div style="display:flex;align-items:center;gap:8px"><span class="gem" style="font-size:16px">${tot}</span><span>コスト（召喚・使用に払う）</span></div>${ed.kind==='m'?`<div style="display:flex;align-items:center;gap:8px;margin-top:6px"><span class="bpb">BP ${ed.bp}</span><span>バトルの強さ</span></div>`:''}<div style="margin-top:6px">${ed.kind==='m'?`BP分 ${bpC} ＋ `:''}効果分 ${dc>0?dc:dc<0?'−'+(-dc):0}（長さ ${effLen(ed.eff)}）${sg<0?'<br><span style="color:var(--mint)">デメリット効果のためコスト−1</span>':ce&&ce.cond&&isDemerit(ce)?(effSign(ed)<0?'<br><span style="color:var(--mint)">条件付きのデメリット：満たされやすいので割引あり</span>':'<br><span style="color:#b8d6d1">条件付きのデメリット：満たされにくいので割引なし（コストは増えない）</span>'):''}${cp!=null?`<br><span style="color:#b8d6d1">条件が満たされる目安：約${Math.round(cp*100)}%${cdsc?`（満たしにくいので−${cdsc}）`:''}</span>`:''}${tot>bpC+dc?`<br><span style="color:#b8d6d1">${sg<0?`デメリットの割引はBP分の半分まで（このカードは最低コスト${tot}）`:'効果付きのカードは最低コスト1'}</span>`:''}${tot>10?'<br><span style="color:#ff9d7e">コスト10を超えると出せません</span>':''}</div>`;
 }
-function stepName(t){
+function stepName(t){const ci=t.indexOf('そして');
+ if(ci>=0){const u=t.slice(ci+1);return'2つ目の効果 ― '+(u.length?stepName1(u):'「もし」で条件（〜なら）をつけるか、効果を受ける人を選ぶ')}
+ const r=stepName1(t);return parse(t,ctxOf(ed))&&CHAINOK(ctxOf(ed))?r+'（「そして」で2つ目の効果をつなげられる）':r}
+function stepName1(t){
  if(!t.length)return'はじめ：「もし」で条件をつけるか、効果を受ける人を選ぶ';
  if(inCond(t)){const i=t.lastIndexOf('もし'),c=t.slice(i+1),n=c.length,l=t[t.length-1];
   if(n===0)return'条件：誰の・いつ（自分・相手・このモンスター・バトル相手・ターン・このターン）';
@@ -1465,7 +1528,7 @@ function stepName(t){
  const sp=split(t),m=sp.m,n=m.length,l=t[t.length-1];
  if(n===0)return'効果：誰に'+(sp.cs.length&&sp.cs.length<MAXC?'（「もし」で別の条件を重ねることもできる）':'');if(n===1)return'効果：何を';
  if(m[1]==='モンスター'){if(n===2)return'効果：どのモンスター';if(n===3)return'効果：どうする'}
- const ai=m.findIndex(x=>x==='+'||x==='-'),nx=nextTok(t,ctxOf(ed)),du=nx.some(x=>DUR.includes(x)),pl=nx.includes('+')||nx.includes('-');
+ const ai=m.findIndex(x=>x==='+'||x==='-'),nx=nextTok1(t,ctxOf(ed)),du=nx.some(x=>DUR.includes(x)),pl=nx.includes('+')||nx.includes('-');
  if(ai>=0&&m[ai+1]==='数'){const k=m.length-ai-2;if(k===0)return'数だけ：誰の（自分・相手）';if(k===1)return'数だけ：何の数（場のモンスター・手札・墓地）'}
  if(!nx.length)return'完成';
  if(l==='+'||l==='-')return nx.includes('数')?'効果：どれだけ（1、または「数」で〇〇の数だけ）':'効果：どれだけ（1）';
@@ -1479,7 +1542,13 @@ function renderEditor(){
  $('#fsBp').style.display=$('#fsTim').style.display=m?'':'none';
  $('#edBp').textContent=ed.bp;
  $('#edTim').innerHTML=Object.entries(TIM).map(([k,n])=>`<button data-tim="${k}" class="${ed.timing===k?'on':''}">${n}</button>`).join('');
- $('#edToks').innerHTML=ed.eff.length?ed.eff.map(t=>`<span class="tok">${t==='-'?'−':t==='+'?'＋':t}</span>`).join(''):'<span class="ph">下の言葉を順番にタップ</span>';
+ const tl=t=>t==='-'?'−':t==='+'?'＋':t;
+ if(edE){const off=edE.mode==='ins'?edE.i:edE.i+1;
+  $('#edToks').innerHTML=ed.eff.map((t,j)=>`<button class="tok" data-ti="${j<edE.i?j:-1}">${tl(t)}</button>`).join('')+'<span class="caret"></span>'+edE.tail.map((t,k)=>`<button class="tok tail" data-ti="${off+k}">${tl(t)}</button>`).join('');
+  $('#edBar').innerHTML=`<p class="hint">${edE.mode==='ins'?`「${tl(edE.orig[edE.i])}」の前に言葉を入れています`:`「${tl(edE.orig[edE.i])}」を書き換えています`}。下から選ぶと、うすい続きがつながる所で自動でつながります</p>
+   <button data-em="rep" class="${edE.mode==='rep'?'on':''}">書き換える</button><button data-em="ins" class="${edE.mode==='ins'?'on':''}">前に入れる</button><button data-em="del">この言葉を消す</button><button data-em="drop">続きを捨てる</button><button data-em="x">やめる</button>`}
+ else{$('#edToks').innerHTML=ed.eff.length?ed.eff.map((t,j)=>`<button class="tok" data-ti="${j}">${tl(t)}</button>`).join(''):'<span class="ph">下の言葉を順番にタップ</span>';
+  $('#edBar').innerHTML=ed.eff.length?'<p class="hint" style="color:#7fa39e">言葉をタップすると、そこから書き換えたり、前に言葉を入れたりできます</p>':''}
  const cx=ctxOf(ed),ok=parse(ed.eff,cx),nx=nextTok(ed.eff,cx);
  const dk2=BD().cards.map((c,j)=>j===edI?ed:c),dj=dupOf(dk2,edI),aj=artDupOf(dk2,edI);
  $('#edRead').innerHTML=(dj>=0?`<span class="dupw">このデッキの「${esc(BD().cards[dj].name)}」と同じ効果・同じBPです。同じカードは1種類しか入れられないので、効果かBPを変えてください。</span><br>`:'')+(aj>=0?`<span class="dupw">このデッキの「${esc(BD().cards[aj].name)}」と同じイラストです。イラストの部品をどれか変えてください。</span><br>`:'')+(ed.eff.length?(ok?'読み：'+effHTML(ed)+(nx.length?'<span style="color:#b8d6d1">（さらに足せます）</span>':''):'未完成：続けて言葉を選んでください'):(m?'効果なし（バニラ）':'魔法には効果が必要です'));
@@ -1492,26 +1561,33 @@ function renderEditor(){
 }
 $('#editor').addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
- if(b.dataset.kind){ed.kind=b.dataset.kind;ed.eff=sanitize(ed).eff;renderEditor()}
+ if(b.dataset.ti!=null){const i=+b.dataset.ti;if(i<0)return;se('tap');edSel(i)}
+ else if(b.dataset.em){const m=b.dataset.em;
+  if(m==='x')edEnd();else if(m==='drop')edE=null;
+  else if(m==='del'){const o=edE.orig,i=edE.i,sg=x=>x==='+'||x==='-';let a=i,z=i; /* ＋／−と1は組で消す */
+   if(sg(o[i])&&o[i+1]==='1')z=i+1;else if(o[i]==='1'&&sg(o[i-1]))a=i-1;
+   const keep=edE.mode;ed.eff=o.slice(0,a);edE.tail=o.slice(z+1);if(!edTry()){edMode(keep);toast('消すと後ろとつながりません。代わりの言葉を選んでください')}}
+  else edMode(m);renderEditor()}
+ else if(b.dataset.kind){edEnd();ed.kind=b.dataset.kind;ed.eff=sanitize(ed).eff;renderEditor()}
  else if(b.dataset.bp){ed.bp=clamp(ed.bp+ +b.dataset.bp,1,10);renderEditor()}
- else if(b.dataset.tim){ed.timing=b.dataset.tim;ed.eff=sanitize(ed).eff;renderEditor()}
- else if(b.dataset.tok){ed.eff.push(b.dataset.tok);renderEditor()}
+ else if(b.dataset.tim){edEnd();ed.timing=b.dataset.tim;ed.eff=sanitize(ed).eff;renderEditor()}
+ else if(b.dataset.tok){ed.eff.push(b.dataset.tok);edTry();renderEditor()}
  else if(b.dataset.op){pickPart(b.dataset.op,ed.art,x=>artSVG(x,ed.kind!=='m'),na=>{ed.art=na;renderEditor()})}
 });
 $('#edName').addEventListener('input',e=>{ed.name=e.target.value.slice(0,14)||'名無し';renderEdPrev()});
 $('#edRand').onclick=()=>{ed.name=randName(ed.kind);$('#edName').value=ed.name;renderEdPrev()};
-$('#edBack').onclick=()=>{ed.eff.pop();renderEditor()};
-$('#edClear').onclick=()=>{ed.eff=[];renderEditor()};
+$('#edBack').onclick=()=>{if(edE&&ed.eff.length<=0)return;ed.eff.pop();renderEditor()};
+$('#edClear').onclick=()=>{edE=null;ed.eff=[];renderEditor()};
 $('#edArtR').onclick=()=>{ed.art=randArt();renderEditor()};
 $('#edCancel').onclick=()=>{renderBuilder();show('builder')};
-$('#edOk').onclick=()=>{BD().cards[edI]=sanitize(ed);saveDB();renderBuilder();show('builder')};
+$('#edOk').onclick=()=>{if(edE&&!edTry())edE=null;BD().cards[edI]=sanitize(ed);saveDB();renderBuilder();show('builder')};
 
 /* ===== session / network ===== */
-let guestLook=null,net=null,game=null,V=null,cpuT=null,peer=null,conn=null,names=['',''],guestDeck=null;
+let guestLook=null,net=null,game=null,V=null,cpuT=null,peer=null,conn=null,specs=[],names=['',''],guestDeck=null;
 const ui={mode:null,sel:null,seen:new Set(),lastLog:0,life:[5,5]};
 const myName=()=>($('#pname').value.trim()||'プレイヤー').slice(0,12);
 function lobby(code,msg){$('#lobCode').textContent=code;$('#lobMsg').textContent=msg;show('lobby')}
-function cleanup(){clearTimeout(cpuT);try{conn&&conn.close()}catch(e){}try{peer&&peer.destroy()}catch(e){}peer=conn=null;game=null;V=null;net=null;closeModal();pvHide()}
+function cleanup(){clearTimeout(cpuT);try{conn&&conn.close()}catch(e){}specs.forEach(c=>{try{c.close()}catch(e){}});specs=[];try{peer&&peer.destroy()}catch(e){}peer=conn=null;game=null;V=null;net=null;closeModal();pvHide()}
 function toTitle(){cleanup();renderTitle();show('title')}
 $('#bLobBack').onclick=toTitle;
 function checkDeck(){const is=issues(curCards());if(is.length){toast('使用デッキに問題があります。デッキ画面で直すか、別のデッキを選んでください');return false}return true}
@@ -1523,11 +1599,15 @@ function newMatch(decks,mats){
 function onEngine(){
  if(!game)return;V=game.view(0);render();
  if(net==='host'&&conn&&conn.open)conn.send({t:'state',v:game.view(1)});
+ if(net==='host')sendSpecs();
  if(net==='local'){clearTimeout(cpuT);const wait=Math.max(0,(ui.fxEnd||0)-performance.now())+(RM.matches?600:650); /* 演出が終わってから最低0.6秒待つ */
   cpuT=setTimeout(()=>{if(!game)return;const a=cpuMove(game,1);if(a&&!game.act(1,a)&&game.G.turn===1&&!game.G.pend)game.act(1,{t:'end'})},wait)}
 }
-function send(a){ui.mode=null;ui.sel=null;pvHide();
- if(net==='guest'){conn&&conn.open&&conn.send({t:'act',a})}else if(game&&!game.act(0,a)){toast('その操作はできません');render()}}
+/* 観戦：ホスト側から見た盤面。手札は枚数だけ（中身は見せない） */
+function specView(){const v=game.view(0);return{...v,spec:true,specN:specs.length,me:{...v.me,hand:[]},pend:v.pend&&{...v.pend,mine:false}}}
+function sendSpecs(){specs=specs.filter(c=>c.open);if(!game)return;const v=specView();specs.forEach(c=>{try{c.send({t:'state',v})}catch(e){}})}
+function send(a){if(V&&V.spec)return;ui.mode=null;ui.sel=null;pvHide();
+ if(net==='guest'){conn&&conn.open&&conn.send({t:'act',a})}else if(net==='spec'){}else if(game&&!game.act(0,a)){toast('その操作はできません');render()}}
 const PID=c=>'pictoduel-v1-'+c;
 function getCode(){return $('#room').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,'')}
 $('#bHost').onclick=()=>{store.set('pictoduel.name',myName());if(!checkDeck())return;let c=getCode();if(c==='TEST')return startLocal();
@@ -1537,7 +1617,11 @@ $('#bHost').onclick=()=>{store.set('pictoduel.name',myName());if(!checkDeck())re
  peer=new Peer(PID(c));
  peer.on('open',()=>lobby('ルーム '+c,'相手の参加を待っています。このコードを相手に伝えてください。'));
  peer.on('error',e=>{toast(e.type==='unavailable-id'?'そのコードは使用中です':'通信エラー：'+e.type);toTitle()});
- peer.on('connection',cn=>{if(conn&&conn.open){cn.close();return}conn=cn;
+ peer.on('connection',cn=>{
+  if(conn&&conn.open){ /* 2人目以降は観戦者 */
+   cn.on('open',()=>{specs.push(cn);try{cn.send({t:'spec'})}catch(e){}if(game)sendSpecs();toast('観戦者が入りました')});
+   cn.on('close',()=>{specs=specs.filter(c=>c!==cn)});return}
+  conn=cn;
   cn.on('data',d=>{if(!d||typeof d!=='object')return;
    if(d.t==='hello'){names=[myName(),String(d.name||'ゲスト').slice(0,12)];guestDeck=(Array.isArray(d.deck)&&d.deck.length===10?d.deck:SAMPLE).map(sanitize);if(issues(guestDeck).length)guestDeck=SAMPLE.map(sanitize);guestLook={mat:sanMat(d.mat),cover:d.cover?sanCover(d.cover):null};newMatch([curCards(),guestDeck],[curLook(),guestLook])}
    else if(d.t==='act'&&game){if(!game.act(1,d.a))conn.send({t:'state',v:game.view(1)})}});
@@ -1550,12 +1634,13 @@ $('#bJoin').onclick=()=>{store.set('pictoduel.name',myName());if(!checkDeck())re
  peer.on('error',e=>{toast(e.type==='peer-unavailable'?'部屋が見つかりません':'通信エラー：'+e.type);toTitle()});
  peer.on('open',()=>{conn=peer.connect(PID(c),{reliable:true});
   conn.on('open',()=>{lobby('ルーム '+c,'接続しました。開始を待っています…');conn.send({t:'hello',name:myName(),deck:curCards(),mat:curLook().mat,cover:curLook().cover})});
-  conn.on('data',d=>{if(d&&d.t==='state'){if(!V){ui.seen=new Set();ui.lastLog=0;ui.life=[7,7]}const was=V&&V.over;V=d.v;if(was&&!V.over){ui.seen=new Set();ui.life=[7,7];closeModal()}show('game');render()}});
-  conn.on('close',()=>{if(net==='guest'){toast('ホストとの接続が切れました');toTitle()}})});
+  conn.on('data',d=>{if(d&&d.t==='spec'){net='spec';if(!V)lobby('ルーム '+c,'この部屋は対戦中のため、観戦します。開始を待っています…');return}
+   if(d&&d.t==='state'){if(d.v&&d.v.spec)net='spec';if(!V){ui.seen=new Set();ui.lastLog=0;ui.life=[7,7]}const was=V&&V.over;V=d.v;if(was&&!V.over){ui.seen=new Set();ui.life=[7,7];closeModal()}show('game');render()}});
+  conn.on('close',()=>{if(net==='guest'||net==='spec'){toast('ホストとの接続が切れました');toTitle()}})});
 };
 
 /* ===== game render ===== */
-const free=()=>V&&V.turn&&!V.pend&&!V.over;
+const free=()=>V&&!V.spec&&V.turn&&!V.pend&&!V.over;
 const pip=on=>`<svg viewBox="0 0 10 10" class="${on?'on':''}"><path d="M5 0L10 5L5 10L0 5Z"/></svg>`;
 function barHTML(X){return`<span class="pn">${esc(X.name)}</span><span class="life">${Array.from({length:Math.max(7,X.life)},(_,i)=>pip(i<X.life)).join('')}<b>${X.life}</b></span><span class="stat cst" title="残りコスト／最大コスト"><span class="gem mg">${X.cost}</span>/${X.max} コスト</span>${X.nd?`<span class="stat nd" title="次に出すカードのコストの増減">次のカード ${X.nd>0?'+':'−'}${Math.abs(X.nd)}</span>`:''}<button class="stat gbtn" data-grave="${X===V.me?'me':'op'}" aria-label="${esc(X.name)}の墓地を見る">墓地 ${X.graveN} ›</button><span class="stat${X.magic?' off':''}">魔法${X.magic?'使用済':'OK'}</span>`}
 const stList=m=>[m.snp&&['指定','p'],m.frz&&['凍結','f'],m.bar&&['バリア','b'],m.unb&&['貫通','u'],m.tnt&&['挑発','t'],m.sil&&['封印','s']].filter(Boolean);
@@ -1585,11 +1670,12 @@ function render(){
  $('#ofield').innerHTML=fieldHTML('op');$('#mfield').innerHTML=fieldHTML('me');
  [...V.me.field,...V.op.field].forEach(m=>m&&ui.seen.add(m.uid));
  const h=V.me.hand;
+ if(V.spec)$('#hand').innerHTML='<div class="card back mini"></div>'.repeat(V.me.handN);else
  $('#hand').innerHTML=h.map(c=>{const ok=free()&&playCost(c)<=V.me.cost&&(c.d.kind==='m'?V.me.field.some(x=>!x):!V.me.magic);return cardHTML(c.d,{mini:true,uid:c.uid,bp:handBp(c),cost:playCost(c),cls:(ok?'can':'')+(ui.sel===c.uid?' sel':'')})}).join('');
  const hw=$('#hand').clientWidth-24,cw=$('#hand .card')?.offsetWidth||80;
  $('#hand').style.setProperty('--ov',h.length>1&&h.length*cw>hw?`${(hw-cw)/(h.length-1)-cw}px`:'6px');
- $('#turnL').textContent=V.over?'終了':V.turn?'あなたのターン':'相手のターン';$('#turnL').className='turn'+(V.turn?' me':'');
- $('#bEnd').disabled=!free()||!!ui.mode;
+ $('#turnL').textContent=V.over?'終了':V.spec?`観戦中：${(V.turn?V.me:V.op).name}のターン`:V.turn?'あなたのターン':'相手のターン';$('#turnL').className='turn'+(V.turn&&!V.spec?' me':'');
+ $('#bEnd').disabled=!free()||!!ui.mode;$('#bEnd').style.display=V.spec?'none':'';
  renderBanner();renderLog();
  // 効果音とアニメーション
  const nl=V.log.filter(l=>l.id>ui.lastLog);playFx(before,ui.lastLog?nl:[]);
@@ -1623,7 +1709,7 @@ function playFx(B,ev){
  const oc=document.querySelectorAll('#ohand .card');for(let k=B.ohN;k<oc.length;k++){const d=step(90);se('odraw',d);if(anim)oc[k].animate([{transform:'translateY(-120%)',opacity:0},{}],{duration:380,delay:d,fill:'backwards'})}
  let fightAt=0;
  for(const l of ev){
-  if(l.k==='turn'){const d=step(250);se('turn',d);if(anim&&l.pi===V.idx){const f=document.createElement('div');f.className='tflash';f.textContent='あなたのターン';document.body.appendChild(f);
+  if(l.k==='turn'){const d=step(250);se('turn',d);if(anim&&(l.pi===V.idx||V.spec)){const f=document.createElement('div');f.className='tflash';f.textContent=V.spec?`${(l.pi===V.idx?V.me:V.op).name}のターン`:'あなたのターン';document.body.appendChild(f);
     f.animate([{transform:'translate(-50%,-50%) scale(.6)',opacity:0},{transform:'translate(-50%,-50%) scale(1)',opacity:1,offset:.25},{transform:'translate(-50%,-50%) scale(1)',opacity:1,offset:.7},{transform:'translate(-50%,-50%) scale(1.1)',opacity:0}],{duration:1100,delay:d,fill:'both'}).onfinish=()=>f.remove()}}
   else if(l.k==='sum'){const d=step(320);se('sum',d);const el=cardEl(l.a);if(!anim||!el)continue;const to=el.getBoundingClientRect();
     const from=B.hand[l.a]||(sideOf(l.pi)==='op'?opH:meDeck)||to;fly(el,from,to,{delay:d,dur:480,r0:sideOf(l.pi)==='op'?180:-10})}
@@ -1642,13 +1728,14 @@ function playFx(B,ev){
     bar.animate([{transform:'none'},{transform:'translateX(-9px)'},{transform:'translateX(8px)'},{transform:'translateX(-4px)'},{transform:'none'}],{duration:420,delay:d})}
   else if(l.k==='heal'){se('heal',step(200))}
   else if(l.k==='eff'){se('eff',step(160))}
-  else if(l.k==='end'){se(l.pi===V.idx?'win':'lose',step(300))}
+  else if(l.k==='end'){se(V.spec||l.pi===V.idx?'win':'lose',step(300))}
  }
  ui.fxEnd=performance.now()+(t?t+650:0); /* 演出が全部終わる時刻（CPUの待ち時間に使う） */
 }
 function renderBanner(){
  const p=V.pend,b=$('#ban');let t='',btn='';
- if(V.over)t=V.over.win?'勝利！':'敗北…';
+ if(V.over)t=V.spec?`${esc((V.over.win?V.me:V.op).name)} の勝利！`:V.over.win?'勝利！':'敗北…';
+ else if(V.spec&&p)t=`${esc((p.type==='block'?(V.turn?V.op:V.me):(V.turn?V.me:V.op)).name)} が選択中…`;
  else if(p&&p.mine&&p.type==='pick')t=`${esc(p.text)}<br>対象を選んでください`;
  else if(p&&!p.mine)t='相手が選択中…';
  else if(ui.mode==='place'){t='召喚する場所を選んでください';btn='<button class="btn ghost" data-cancel>キャンセル</button>'}
@@ -1670,10 +1757,10 @@ function showBlock(){
 function showOver(){
  if($('#mdl').dataset.over==='1'&&$('#mdl').classList.contains('on'))return;
  $('#mdl').dataset.lock='1';$('#mdl').dataset.over='1';
- const host=net!=='guest';
- modal(`<h3 style="font-size:40px;text-align:center;color:${V.over.win?'var(--gold)':'#ff9d7e'}">${V.over.win?'勝利！':'敗北…'}</h3>
+ const host=net!=='guest'&&net!=='spec';
+ modal(`<h3 style="font-size:${V.spec?28:40}px;text-align:center;color:${V.over.win||V.spec?'var(--gold)':'#ff9d7e'}">${V.spec?esc((V.over.win?V.me:V.op).name)+' の勝利！':V.over.win?'勝利！':'敗北…'}</h3>
  <p style="text-align:center;margin:0">${esc(V.me.name)} ${V.me.life} − ${V.op.life} ${esc(V.op.name)}</p>
- <div class="row">${host?'<button class="btn hot" id="bRe">もう一度</button>':'<span class="hint" style="align-self:center">ホストの再戦を待っています</span>'}<button class="btn ghost" id="bOT">タイトルへ</button></div>`);
+ <div class="row">${host?'<button class="btn hot" id="bRe">もう一度</button>':`<span class="hint" style="align-self:center">${V.spec?'次の対戦も観戦できます':'ホストの再戦を待っています'}</span>`}<button class="btn ghost" id="bOT">タイトルへ</button></div>`);
  if(host)$('#bRe').onclick=()=>{$('#mdl').dataset.lock='';$('#mdl').dataset.over='';(net==='local'?newMatch([curCards(),SAMPLE.map(sanitize)],[curLook(),CPU_LOOK]):newMatch([curCards(),guestDeck],[curLook(),guestLook]))};
  $('#bOT').onclick=()=>{$('#mdl').dataset.lock='';$('#mdl').dataset.over='';toTitle()};
 }
@@ -1691,7 +1778,7 @@ $('#pv').addEventListener('click',e=>{const b=e.target.closest('[data-pv]');if(b
 
 /* ===== interactions ===== */
 function handCard(uid){return V.me.hand.find(c=>c.uid===uid)}
-const playCost=c=>Math.max(0,cardCost(c.d)+(V.me.nd||0)),handBp=c=>c.d.kind==='m'&&c.bpb?Math.max(0,c.d.bp+c.bpb):undefined;
+const playCost=c=>payCost(c.d,V.me.nd||0),handBp=c=>c.d.kind==='m'&&c.bpb?Math.max(0,c.d.bp+c.bpb):undefined;
 function handClick(uid){
  const c=handCard(uid);if(!c)return;se('tap');ui.sel=uid;render();
  const cost=playCost(c),m=c.d.kind==='m',f=free();
