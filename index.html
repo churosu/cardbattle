@@ -274,7 +274,7 @@ input{font:inherit;font-size:16px;min-height:44px;border-radius:10px;border:2px 
     <div class="tks" id="edNext"></div>
     <div class="row"><button class="btn ghost" id="edBack">1つ戻す</button><button class="btn ghost" id="edClear">効果を消す</button></div>
    </div>
-   <div class="fs"><h3 id="edArtH">イラスト</h3><div id="edArt" style="display:grid;gap:10px"></div><button class="btn ghost" id="edArtR">イラストをランダムに</button></div>
+   <div class="fs"><h3 id="edArtH">イラスト</h3><div id="edArt" style="display:grid;gap:10px"></div><div class="row"><button class="btn" id="edDraw">✏️ 自分で描く</button><button class="btn ghost" id="edDrawDel">描いた絵を消す</button></div><button class="btn ghost" id="edArtR">イラストをランダムに</button></div>
    <div class="row"><button class="btn ghost" id="edCancel">キャンセル</button><button class="btn hot" id="edOk">このカードで決定</button></div>
   </div>
  </div>
@@ -331,6 +331,17 @@ input{font:inherit;font-size:16px;min-height:44px;border-radius:10px;border:2px 
 </style>
 
 <style>
+#drawer{position:fixed;inset:0;z-index:81;background:rgba(6,28,32,.99);display:none;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);overflow-y:auto}
+#drawer.on{display:flex}#drawer .pkh{gap:8px}#drawer .pkh b{flex:1}
+.dwbody{padding:10px 14px 24px;display:flex;flex-direction:column;gap:10px;align-items:center}
+.dwstage{position:relative;width:min(92vw,58vh,460px);aspect-ratio:1;border-radius:12px;overflow:hidden;box-shadow:0 0 0 3px rgba(255,255,255,.2)}
+.dwstage>*{position:absolute;inset:0;width:100%;height:100%}#dwBg svg{width:100%;height:100%}
+#dwCv{image-rendering:pixelated;touch-action:none;cursor:crosshair}
+.dwgrid{pointer-events:none;background-image:linear-gradient(rgba(0,0,0,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(0,0,0,.08) 1px,transparent 1px);background-size:calc(100%/12) calc(100%/12)}
+.dwtools,.dwpal,.dwrow{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;width:min(92vw,460px)}
+.dwtools button{background:rgba(255,255,255,.1);border-radius:9px;padding:8px 12px;font-weight:800}.dwtools button.on{background:var(--gold);color:var(--ink)}
+.dwpal button{width:34px;height:34px;border-radius:8px;border:2px solid rgba(255,255,255,.25)}.dwpal button.on{outline:3px solid var(--gold);outline-offset:2px}
+.dwrow .btn{min-height:40px;font-size:14px;padding:6px 10px}
 #picker{position:fixed;inset:0;z-index:80;background:rgba(6,28,32,.98);display:none;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 #picker.on{display:flex}
 .pkh{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid rgba(255,255,255,.12)}
@@ -477,6 +488,11 @@ textarea{width:100%;min-height:120px;font:13px/1.4 monospace;background:rgba(0,0
 <div id="pv"><div class="in" id="pvIn"></div></div>
 <div id="logp"><div class="row" style="padding:10px 12px 0;align-items:center"><b style="flex:1">ログ</b><button class="btn ghost" id="bLogX" style="flex:0 0 auto">閉じる</button></div><ol id="logl"></ol></div>
 <div class="mdl" id="mdl"><div class="box" id="mdlB"></div></div>
+<div id="drawer" role="dialog" aria-modal="true"><div class="pkh"><b>イラストを描く</b><button class="btn ghost" id="dwX">やめる</button><button class="btn hot" id="dwOk">完成</button></div>
+ <div class="dwbody"><div class="dwstage" id="dwStage"><div id="dwBg"></div><canvas id="dwCv" width="48" height="48"></canvas><div class="dwgrid"></div></div>
+ <div class="dwtools" id="dwTools"></div><div class="dwpal" id="dwPal"></div>
+ <div class="dwrow"><button class="btn ghost" id="dwUndo">元に戻す</button><button class="btn ghost" id="dwFlip">左右反転</button><button class="btn ghost" id="dwTrace">今のピクトを下絵に</button><button class="btn ghost" id="dwClr">全部消す</button></div>
+ <p class="hint">透明な所には、カードの背景（パーツの「背景」）が見えます。</p></div></div>
 <div id="picker" role="dialog" aria-modal="true"><div class="pkh"><b id="pkT"></b><button class="btn ghost" id="pkX">閉じる</button></div><div class="pkg" id="pkG"></div></div>
 <div id="toast"></div>
 
@@ -1062,6 +1078,21 @@ const WC=[[0,0],[74,36],[69,50],[74,45],[76,50],[34,59],[70,45],[72,50],[78,46],
 /* 武器だけを描く時の中心と倍率（実寸から計算・表示枠に収まるように） */
 const WB=[[50,50,1],[72.5,36.5,1.51],[70.0,47.2,0.89],[74.0,46.0,1.29],[74.5,50.0,1.19],[34.0,59.5,1.7],[71.0,43.0,0.79],[72.5,51.5,1.7],[79.5,48.9,0.94],[33.5,57.0,1.7],[71.5,44.2,1.04],[74.0,33.0,1.19],[51.0,44.5,1.23],[50.5,52.0,1.29],[70.0,44.0,1.7],[78.0,48.0,0.86],[70.0,44.5,0.75],[78.0,32.5,1.59]];
 const wOnly=(a,ink,g)=>{const[cx,cy,k]=WB[a.weapon]||[50,50,1];return a.weapon?`<g transform="translate(50 50) scale(${k}) translate(${-cx} ${-cy})">${g('weapon').split(INK).join(ink)}</g>`:''};
+/* ===== 手描きイラスト：48×48マス・16色（0は透明＝背景パーツが見える）。ランレングスで圧縮して文字列で持つ ===== */
+const DW=48,DPAL=['transparent','#1b1b1b','#ffffff','#e63946','#f4a261','#ffd166','#4caf50','#2a9d8f','#3a7bd5','#1d3557','#7b4fb3','#f28cb1','#8d5a3b','#f1c27d','#8d99ae','#d9d9d9'];
+function drawEnc(px){const by=[];let i=0;while(i<px.length){const c=px[i];let n=1;while(i+n<px.length&&px[i+n]===c&&n<271)n++;
+  if(n<=15)by.push(c<<4|(n-1));else by.push(c<<4|15,n-16);i+=n}return b64u(Uint8Array.from(by))}
+function drawDec(code){try{const by=ub64u(code),px=new Uint8Array(DW*DW);let i=0,k=0;while(k<by.length){const c=by[k]>>4,l=by[k]&15;let n=l<15?l+1:(by[++k]??-999)+16;k++;
+  if(n<1||i+n>px.length)return null;px.fill(c,i,i+n);i+=n}return i===px.length?px:null}catch(e){return null}}
+const drawOK=s=>typeof s==='string'&&s.length>0&&s.length<4100&&/^[A-Za-z0-9_-]+$/.test(s)&&!!drawDec(s);
+const DURL={};
+function drawURL(code){if(DURL[code])return DURL[code];const px=drawDec(code);if(!px||typeof document==='undefined')return'';
+ const cv=document.createElement('canvas');cv.width=cv.height=DW;const x=cv.getContext('2d'),im=x.createImageData(DW,DW);
+ px.forEach((c,i)=>{if(!c)return;const h=DPAL[c];im.data[i*4]=parseInt(h.slice(1,3),16);im.data[i*4+1]=parseInt(h.slice(3,5),16);im.data[i*4+2]=parseInt(h.slice(5,7),16);im.data[i*4+3]=255});
+ x.putImageData(im,0,0);return DURL[code]=cv.toDataURL()}
+/* カードの絵：手描きがあれば背景パーツの上に手描きを重ねる */
+function cardArt(d){if(!d.draw)return artSVG(d.art,d.kind!=='m');const bg=(PARTS.bg.o[d.art.bg]||PARTS.bg.o[0]).s;
+ return`<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice">${bg}<image href="${drawURL(d.draw)}" x="0" y="0" width="100" height="100" style="image-rendering:pixelated" preserveAspectRatio="none"/></svg>`}
 function artSVG(a,magic){
  const g=k=>(PARTS[k].o[a[k]]||PARTS[k].o[0]).s,ink=(PARTS.col.o[a.col]||PARTS.col.o[0]).c;
  const fx=a.fx?g('fx'):'';
@@ -1078,7 +1109,7 @@ function effHTML(d){
 function cardHTML(d,o={}){
  const m=d.kind==='m',bp=o.bp??d.bp,tag=m?(d.eff.length&&parseD(d)?TIM[d.timing]:''):'魔法';
  const bc=o.bp==null?'':bp>d.bp?' up':bp<d.bp?' dn':'';
- return`<div class="card ${m?'m':'s'}${o.mini?' mini':''}${o.cls?' '+o.cls:''}"${o.uid!=null?` data-uid="${o.uid}"`:''}><div class="cost" title="コスト"><span class="gem${o.cost!=null&&o.cost!==cardCost(d)?(o.cost<cardCost(d)?' cdn':' cup'):''}">${o.cost??cardCost(d)}</span><i>コスト</i></div><div class="nm">${esc(d.name)}</div><div class="art">${artSVG(d.art,!m)}</div>`+
+ return`<div class="card ${m?'m':'s'}${o.mini?' mini':''}${o.cls?' '+o.cls:''}"${o.uid!=null?` data-uid="${o.uid}"`:''}><div class="cost" title="コスト"><span class="gem${o.cost!=null&&o.cost!==cardCost(d)?(o.cost<cardCost(d)?' cdn':' cup'):''}">${o.cost??cardCost(d)}</span><i>コスト</i></div><div class="nm">${esc(d.name)}</div><div class="art">${cardArt(d)}</div>`+
   (o.mini?(tag?`<i class="tg">${m?TIMS[d.timing]:'魔法'}</i>`:''):`<div class="tx">${m?'<span class="bpsp"></span>':''}${tag?`<span class="tm">${tag}</span>`:''}${effHTML(d)||(m?'<span style="opacity:.55">効果なし</span>':'')}</div>`)+
   (m?`<div class="bp${bc}" title="バトルポイント"><small>BP</small>${bp}</div>`:'')+(o.st&&o.st.length?`<div class="sts">${o.st.map(x=>`<i class="stt s-${x[1]}">${x[0]}</i>`).join('')}</div>`:'')+`</div>`;
 }
@@ -1111,7 +1142,8 @@ function sanitize(d){
  d=d||{};const kind=d.kind==='s'?'s':'m',eff=[];
  const timing=TIM[d.timing]?d.timing:'summon',cx={m:kind==='m',tim:timing};for(let t of Array.isArray(d.eff)?d.eff:[]){if(t==='速攻')t='再行動';if(t==='威圧')t='貫通';if(nextTok(eff,cx).includes(t))eff.push(t);else break}
  const art={};PK.forEach(k=>art[k]=clamp(d.art&&d.art[k],0,PARTS[k].o.length-1));
- return{kind,name:String(d.name||'').trim().slice(0,14)||'名無し',bp:clamp(d.bp,1,10),timing,eff,art,cnt:clamp(d.cnt??2,1,3)};
+ const o={kind,name:String(d.name||'').trim().slice(0,14)||'名無し',bp:clamp(d.bp,1,10),timing,eff,art,cnt:clamp(d.cnt??2,1,3)};
+ if(drawOK(d.draw))o.draw=d.draw;return o;
 }
 const deckTotal=dk=>dk.reduce((x,d)=>x+(d.cnt||2),0);
 /* 同じカードの判定：種類・BP・タイミング・条件（順番は問わない）・効果文がすべて同じなら同じカード。効果なしは対象外 */
@@ -1119,7 +1151,7 @@ function effKey(d){if(!d.eff||!d.eff.length||!parseD(d))return null;const sp=spl
  return[d.kind,d.kind==='m'?d.timing+'|BP'+d.bp:'',sp.cs.map(c=>c.join(' ')).sort().join('&'),sp.m.join(' ')].join('|')}
 function dupOf(dk,i){const k=effKey(dk[i]);if(!k)return -1;return dk.findIndex((d,j)=>j!==i&&effKey(d)===k)}
 /* 同じイラストの判定：モンスターは全部位、魔法は絵に出る部位（背景・エフェクト・武器・色）が同じなら同じイラスト */
-const artKey=d=>d.kind==='s'?'S|'+['bg','fx','weapon','col'].map(k=>d.art[k]||0).join(','):'M|'+['bg','head','body','legs','weapon','fx','col'].map(k=>d.art[k]||0).join(',');
+const artKey=d=>d.draw?'D|'+d.draw:d.kind==='s'?'S|'+['bg','fx','weapon','col'].map(k=>d.art[k]||0).join(','):'M|'+['bg','head','body','legs','weapon','fx','col'].map(k=>d.art[k]||0).join(',');
 function artDupOf(dk,i){const k=artKey(dk[i]);return dk.findIndex((d,j)=>j!==i&&artKey(d)===k)}
 function issues(dk){const r=[],t=deckTotal(dk);
  const seen={};dk.forEach((d,i)=>{const k=effKey(d);if(!k)return;(seen[k]=seen[k]||[]).push(i)});
@@ -1345,8 +1377,8 @@ function bitW(){const b=[];let cur=0,n=0;return{put(v,w){for(let i=w-1;i>=0;i--)
  bytes(){return n?[...b,cur<<(8-n)]:b}}}
 function bitR(bytes){let p=0;return{get(w){let v=0;for(let i=0;i<w;i++){const B=bytes[p>>3];if(B==null)throw 0;v=v<<1|((B>>(7-(p&7)))&1);p++}return v},
  str(){const n=this.get(5);let s='';for(let i=0;i<n;i++)s+=String.fromCharCode(this.get(16));return s}}}
-const b64u=a=>btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-const ub64u=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return[...atob(s)].map(c=>c.charCodeAt(0))};
+function b64u(a){let b='';for(const x of a)b+=String.fromCharCode(x);return btoa(b).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function ub64u(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return[...atob(s)].map(c=>c.charCodeAt(0))}
 const ART7=['bg','head','body','legs','weapon','fx','col'];
 /* v2：名前は「よく使う言葉」を番号に、かなは8ビット、漢字は16ビット。効果の「1」は記号の後に必ず来るので省く。
    NAMEW も後ろに追加のみ（古いURLが読めなくなるため） */
@@ -1365,16 +1397,18 @@ function getName(r){const n=r.get(5);let s='';for(let i=0;i<n;i++){
  if(!r.get(1)){s+=NAMEW[r.get(7)]||'';continue}
  s+=String.fromCodePoint(r.get(21))}return s}
 const encodeDeck=dk=>encodeDeck2(dk);
-function encodeDeck2(dk){const w=bitW();w.put(2,4);putName(w,dk.name);
+function encodeDeck2(dk){const w=bitW(),v3=dk.cards.some(c=>c.draw);w.put(v3?3:2,4);putName(w,dk.name);
  ART7.forEach(k=>w.put(dk.cover.art[k]||0,5));w.put(dk.cover.frame,3);w.put(dk.cover.pat,3);w.put(dk.cover.fig?1:0,1);
  w.put(dk.mat.col,3);w.put(dk.mat.pat,3);w.put(dk.mat.emb,3);
  dk.cards.forEach(c=>{w.put(c.kind==='s'?1:0,1);w.put(c.bp-1,4);putTim(w,c.timing);w.put((c.cnt||2)-1,2);putName(w,c.name);
-  ART7.forEach(k=>w.put(c.art[k]||0,5));const e=c.eff.filter(t=>t!=='1'&&SHARE_TOK.includes(t)).slice(0,63);w.put(e.length,6);e.forEach(t=>w.put(SHARE_TOK.indexOf(t),6))});
+  ART7.forEach(k=>w.put(c.art[k]||0,5));const e=c.eff.filter(t=>t!=='1'&&SHARE_TOK.includes(t)).slice(0,63);w.put(e.length,6);e.forEach(t=>w.put(SHARE_TOK.indexOf(t),6));
+  if(v3){const by=c.draw?ub64u(c.draw):null;w.put(by?1:0,1);if(by){w.put(by.length,12);by.forEach(x=>w.put(x,8))}}});
  return b64u(w.bytes())}
-function decodeDeck2(r){const name=getName(r);
+function decodeDeck2(r,v){const name=getName(r);
  const ca={};ART7.forEach(k=>ca[k]=r.get(5));const cover={art:ca,frame:r.get(3),pat:r.get(3),fig:!!r.get(1)};const mat={col:r.get(3),pat:r.get(3),emb:r.get(3)};
  const cards=[];for(let i=0;i<10;i++){const kind=r.get(1)?'s':'m',bp=r.get(4)+1,timing=getTim(r),cnt=r.get(2)+1,nm=getName(r);
-  const art={};ART7.forEach(k=>art[k]=r.get(5));const n=r.get(6),eff=[];for(let j=0;j<n;j++){const t=SHARE_TOK[r.get(6)];if(t==='数'&&eff[eff.length-1]==='1')eff.pop();eff.push(t);if(t==='+'||t==='-')eff.push('1')}cards.push({kind,bp,timing,cnt,name:nm,art,eff})}
+  const art={};ART7.forEach(k=>art[k]=r.get(5));const n=r.get(6),eff=[];for(let j=0;j<n;j++){const t=SHARE_TOK[r.get(6)];if(t==='数'&&eff[eff.length-1]==='1')eff.pop();eff.push(t);if(t==='+'||t==='-')eff.push('1')}const cd={kind,bp,timing,cnt,name:nm,art,eff};
+  if(v===3&&r.get(1)){const L=r.get(12),by=new Uint8Array(L);for(let j=0;j<L;j++)by[j]=r.get(8);cd.draw=b64u(by)}cards.push(cd)}
  return{name,cover,mat,cards}}
 function encodeDeck1(dk){const w=bitW();w.put(1,4);w.str(dk.name);
  ART7.forEach(k=>w.put(dk.cover.art[k]||0,5));w.put(dk.cover.frame,3);w.put(dk.cover.pat,3);w.put(dk.cover.fig?1:0,1);
@@ -1382,7 +1416,7 @@ function encodeDeck1(dk){const w=bitW();w.put(1,4);w.str(dk.name);
  dk.cards.forEach(c=>{w.put(c.kind==='s'?1:0,1);w.put(c.bp-1,4);putTim(w,c.timing);w.put((c.cnt||2)-1,2);w.str(c.name);
   ART7.forEach(k=>w.put(c.art[k]||0,5));const e=c.eff.filter(t=>SHARE_TOK.includes(t)).slice(0,63);w.put(e.length,6);e.forEach(t=>w.put(SHARE_TOK.indexOf(t),7))});
  return b64u(w.bytes())}
-function decodeDeck(code){const r=bitR(ub64u(code)),v=r.get(4);if(v===2)return decodeDeck2(r);if(v!==1)throw 0;const name=r.str();
+function decodeDeck(code){const r=bitR(ub64u(code)),v=r.get(4);if(v===2||v===3)return decodeDeck2(r,v);if(v!==1)throw 0;const name=r.str();
  const ca={};ART7.forEach(k=>ca[k]=r.get(5));const cover={art:ca,frame:r.get(3),pat:r.get(3),fig:!!r.get(1)};const mat={col:r.get(3),pat:r.get(3),emb:r.get(3)};
  const cards=[];for(let i=0;i<10;i++){const kind=r.get(1)?'s':'m',bp=r.get(4)+1,timing=getTim(r),cnt=r.get(2)+1,nm=r.str();
   const art={};ART7.forEach(k=>art[k]=r.get(5));const n=r.get(6),eff=[];for(let j=0;j<n;j++)eff.push(SHARE_TOK[r.get(7)]);cards.push({kind,bp,timing,cnt,name:nm,art,eff})}
@@ -1555,7 +1589,8 @@ function renderEditor(){
  $('#edStep').textContent=stepName(ed.eff);
  $('#edNext').innerHTML=nx.map(t=>`<button class="tk${t==='もし'?' cond':''}" data-tok="${t}">${t==='-'?'−':t==='+'?'＋':t}<small>${tokW(ed.eff,t)}</small></button>`).join('');
  const sw=swatch;
- $('#edArt').innerHTML=partRows(ed.art,m?PKM:PKS,m,x=>artSVG(x,!m),'data-op');
+ $('#edArt').innerHTML=(ed.draw?'<p class="hint" style="margin:0;color:#ffd166">描いた絵を使っています（パーツは「背景」だけが使われます）</p>':'')+partRows(ed.art,m?PKM:PKS,m,x=>artSVG(x,!m),'data-op');
+ $('#edDraw').textContent=ed.draw?'✏️ 絵を直す':'✏️ 自分で描く';$('#edDrawDel').style.display=ed.draw?'':'none';
  $('#edArtH').textContent=m?'イラスト（項目をタップすると一覧が開く・モンスターは人型が必須）':'イラスト（項目をタップすると一覧が開く・魔法は背景・エフェクト・武器のみ）';
  renderEdPrev();
 }
@@ -1579,6 +1614,46 @@ $('#edRand').onclick=()=>{ed.name=randName(ed.kind);$('#edName').value=ed.name;r
 $('#edBack').onclick=()=>{if(edE&&ed.eff.length<=0)return;ed.eff.pop();renderEditor()};
 $('#edClear').onclick=()=>{edE=null;ed.eff=[];renderEditor()};
 $('#edArtR').onclick=()=>{ed.art=randArt();renderEditor()};
+$('#edDraw').onclick=()=>openDrawer();
+$('#edDrawDel').onclick=()=>{delete ed.draw;renderEditor()};
+/* ===== お絵かき ===== */
+const dw={px:null,tool:'pen',size:1,col:1,undo:[],last:null,down:false};
+function openDrawer(){dw.px=ed.draw?drawDec(ed.draw)||new Uint8Array(DW*DW):new Uint8Array(DW*DW);dw.undo=[];
+ $('#dwBg').innerHTML=`<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice">${(PARTS.bg.o[ed.art.bg]||PARTS.bg.o[0]).s}</svg>`;
+ renderDwUI();dwPaint();$('#drawer').classList.add('on')}
+function renderDwUI(){
+ $('#dwTools').innerHTML=[['pen','ペン'],['era','消しゴム'],['fill','塗りつぶし'],['pick','スポイト']].map(([k,n])=>`<button data-dt="${k}" class="${dw.tool===k?'on':''}">${n}</button>`).join('')+
+  [1,2,3,5].map(n=>`<button data-ds="${n}" class="${dw.size===n?'on':''}">太さ${n}</button>`).join('');
+ $('#dwPal').innerHTML=DPAL.slice(1).map((c,i)=>`<button data-dc="${i+1}" class="${dw.col===i+1?'on':''}" style="background:${c}" aria-label="色${i+1}"></button>`).join('')}
+function dwPaint(){const x=$('#dwCv').getContext('2d'),im=x.createImageData(DW,DW);
+ dw.px.forEach((c,i)=>{if(!c)return;const h=DPAL[c];im.data[i*4]=parseInt(h.slice(1,3),16);im.data[i*4+1]=parseInt(h.slice(3,5),16);im.data[i*4+2]=parseInt(h.slice(5,7),16);im.data[i*4+3]=255});x.putImageData(im,0,0)}
+const dwSave=()=>{dw.undo.push(dw.px.slice());if(dw.undo.length>40)dw.undo.shift()};
+function dwDot(cx,cy){const c=dw.tool==='era'?0:dw.col,r=dw.size,o=Math.floor((r-1)/2);
+ for(let y=cy-o;y<cy-o+r;y++)for(let x=cx-o;x<cx-o+r;x++)if(x>=0&&y>=0&&x<DW&&y<DW)dw.px[y*DW+x]=c}
+function dwLine(a,b){let[x0,y0]=a;const[x1,y1]=b,dx=Math.abs(x1-x0),dy=-Math.abs(y1-y0),sx=x0<x1?1:-1,sy=y0<y1?1:-1;let e=dx+dy;
+ for(;;){dwDot(x0,y0);if(x0===x1&&y0===y1)break;const e2=2*e;if(e2>=dy){e+=dy;x0+=sx}if(e2<=dx){e+=dx;y0+=sy}}}
+function dwFill(x,y){const t=dw.px[y*DW+x],c=dw.col;if(t===c)return;const st=[[x,y]];
+ while(st.length){const[a,b]=st.pop();if(a<0||b<0||a>=DW||b>=DW||dw.px[b*DW+a]!==t)continue;dw.px[b*DW+a]=c;st.push([a+1,b],[a-1,b],[a,b+1],[a,b-1])}}
+const dwXY=e=>{const r=$('#dwCv').getBoundingClientRect();return[Math.max(0,Math.min(DW-1,Math.floor((e.clientX-r.left)/r.width*DW))),Math.max(0,Math.min(DW-1,Math.floor((e.clientY-r.top)/r.height*DW)))]};
+$('#dwCv').addEventListener('pointerdown',e=>{e.preventDefault();const p=dwXY(e);
+ if(dw.tool==='pick'){const c=dw.px[p[1]*DW+p[0]];if(c){dw.col=c;dw.tool='pen';renderDwUI()}return}
+ dwSave();if(dw.tool==='fill'){dwFill(...p);dwPaint();return}
+ dw.down=true;dw.last=p;$('#dwCv').setPointerCapture(e.pointerId);dwDot(...p);dwPaint()});
+$('#dwCv').addEventListener('pointermove',e=>{if(!dw.down)return;const p=dwXY(e);dwLine(dw.last,p);dw.last=p;dwPaint()});
+['pointerup','pointercancel'].forEach(t=>$('#dwCv').addEventListener(t,()=>{dw.down=false}));
+$('#drawer').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.dt){dw.tool=b.dataset.dt;renderDwUI()}else if(b.dataset.ds){dw.size=+b.dataset.ds;renderDwUI()}else if(b.dataset.dc){dw.col=+b.dataset.dc;if(dw.tool==='era'||dw.tool==='pick')dw.tool='pen';renderDwUI()}});
+$('#dwUndo').onclick=()=>{const u=dw.undo.pop();if(u){dw.px=u;dwPaint()}};
+$('#dwClr').onclick=()=>{dwSave();dw.px=new Uint8Array(DW*DW);dwPaint()};
+$('#dwFlip').onclick=()=>{dwSave();const n=new Uint8Array(DW*DW);for(let y=0;y<DW;y++)for(let x=0;x<DW;x++)n[y*DW+x]=dw.px[y*DW+DW-1-x];dw.px=n;dwPaint()};
+/* 今のピクト（背景以外）を48×48に縮めて、近い色に置き換えて下絵にする */
+$('#dwTrace').onclick=()=>{const a={...ed.art},sv=artSVG(a,ed.kind!=='m').replace(/^<svg /,'<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" ').replace((PARTS.bg.o[a.bg]||PARTS.bg.o[0]).s,'');
+ const img=new Image();img.onload=()=>{const cv=document.createElement('canvas');cv.width=cv.height=DW;const x=cv.getContext('2d');x.drawImage(img,0,0,DW,DW);const d=x.getImageData(0,0,DW,DW).data;
+  const pal=DPAL.slice(1).map(h=>[parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)]);dwSave();
+  for(let i=0;i<DW*DW;i++){if(d[i*4+3]<110){continue}let best=1,bd=1e9;pal.forEach((p,j)=>{const q=(p[0]-d[i*4])**2+(p[1]-d[i*4+1])**2+(p[2]-d[i*4+2])**2;if(q<bd){bd=q;best=j+1}});dw.px[i]=best}dwPaint()};
+ img.onerror=()=>toast('下絵を作れませんでした');img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(sv)};
+$('#dwX').onclick=()=>$('#drawer').classList.remove('on');
+$('#dwOk').onclick=()=>{if(dw.px.some(c=>c))ed.draw=drawEnc(dw.px);else delete ed.draw;$('#drawer').classList.remove('on');renderEditor()};
 $('#edCancel').onclick=()=>{renderBuilder();show('builder')};
 $('#edOk').onclick=()=>{if(edE&&!edTry())edE=null;BD().cards[edI]=sanitize(ed);saveDB();renderBuilder();show('builder')};
 
