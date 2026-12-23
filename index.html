@@ -722,8 +722,13 @@ function newGame(names,decks,onChange,rng=Math.random){
   G.p.push({name:names[i],deck:shuffle(deck),hand:[],field:[null,null,null],grave:[],life:7,max:1,cost:0,mod:0,magic:false,nomag:false})}
  const log=(k,t,x)=>{G.log.push({k,t,id:++seq,...(x||{})});if(G.log.length>80)G.log.shift()};
  const life=(pi,d,why)=>{const P=G.p[pi];P.life=Math.min(10,P.life+d);log(d<0?'dmg':'heal',`${P.name} のライフ ${d>0?'+':''}${d}${why?`（${why}）`:''} → ${P.life}`,{pi});
-  if(P.life<=0&&!G.over){G.over={winner:1-pi};G.pend=null;G.q=[];G.after=null;log('end',`${G.p[1-pi].name} の勝利！`,{pi:1-pi})}
+  if(P.life<=0&&!G.over){
+   /* ライフ0でも「ダメージを受けた時」に自分のライフを回復する効果があれば、それを解決してから負けを判定する */
+   if(d<0){const n=G.q.length;queueT(pi,'dmg');if(G.q.slice(n).some(t=>healsSelf(t.d))){G.ko=G.ko||[];if(!G.ko.includes(pi))G.ko.push(pi);log('sys',`${P.name} のライフが0！ 回復の効果を待つ…`);return}}
+   lose(pi)}
   else if(d<0&&!G.over)queueT(pi,'dmg')};
+ const lose=pi=>{if(G.over)return;G.over={winner:1-pi};G.pend=null;G.q=[];G.after=null;G.ko=null;log('end',`${G.p[1-pi].name} の勝利！`,{pi:1-pi})};
+ const healsSelf=d=>(chainP(d)||[d]).some(x=>{const e=parseD(x);return e&&e.o==='ライフ'&&e.n>0&&(e.s==='自分'||e.s==='両者')});
  const draw=(pi,n)=>{const P=G.p[pi];for(let k=0;k<n;k++){const c=P.deck.pop();if(!c){log('sys',`${P.name} の山札が無いので引けない`);return}P.hand.push(c)}}; /* 引けなくてもダメージはない */
  const findMon=uid=>{for(let pi=0;pi<2;pi++){const i=G.p[pi].field.findIndex(m=>m&&m.uid===uid);if(i>=0)return{pi,i,m:G.p[pi].field[i]}}return null};
  const has=(m,t)=>m.d.timing===t&&!m.sil&&m.d.eff.length&&parseD(m.d);
@@ -828,6 +833,7 @@ function newGame(names,decks,onChange,rng=Math.random){
  function drain(){let guard=0;
   while(!G.pend&&!G.over&&guard++<300){
    if(G.q.length){const t=G.q.shift();resolve(t.o,t.d,t.src,()=>{},t.foe??null);continue}
+   if(G.ko){const k=G.ko;G.ko=null;k.forEach(q=>{if(G.p[q].life<=0)lose(q);else log('sys',`${G.p[q].name} は持ちこたえた！`)});continue}
    if(G.after){const f=G.after;G.after=null;f();continue}
    break}
   if(guard>=300){G.q=[];log('sys','効果の連鎖が多すぎるため打ち切り')}}
